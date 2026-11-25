@@ -12,6 +12,7 @@ Hướng dẫn triển khai từ bản clone GitHub: [DEPLOY.md](../DEPLOY.md).
 | [Docker](README-DOCKER.md) | Kiến trúc 7 container production, lệnh vận hành và tài khoản admin |
 | [Cloudflare](CLOUDFLARE_DEPLOYMENT.md) | Cấu hình Cloudflare Tunnel cho tên miền `drinks.hmmh.click` |
 | [Gợi ý cá nhân hóa](HUONG_DAN_TRIEN_KHAI_GOI_Y_CA_NHAN.md) | Recommendation engine (UC-04), embedding, weather và kiểm chứng |
+| [Ôn tập vấn đáp](ON_TAP_VAN_DAP_GOI_Y_MON.md) | Tài liệu ôn thi vấn đáp môn XD&PTPM chuyên sâu về chức năng Gợi ý món |
 | [Database](database/README.md) | Thiết kế dữ liệu, ERD và liên kết chi tiết 8 bảng nghiệp vụ |
 | [Schema](database/DATABASE_SCHEMA.md) | Cột, kiểu dữ liệu, quan hệ và dữ liệu mẫu của các bảng |
 | [Frontend](frontend/README.md) | Hướng dẫn build và kiểm tra lint/build Vue 3 |
