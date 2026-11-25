@@ -2,6 +2,7 @@
 
 > Dự án web app đặt đồ uống tích hợp gợi ý cá nhân hóa dựa trên sở thích, lịch sử mua hàng, đánh giá và ngữ cảnh thời gian thực (thời gian, thời tiết, nhiệt độ) sử dụng OpenAI Embeddings (`text-embedding-3-small`) và LLM Re-ranking (`gpt-4o-mini`).
 
+[![Version](https://img.shields.io/badge/Version-1.0.0-b45309.svg)](CHANGELOG.md)
 [![Laravel](https://img.shields.io/badge/Laravel-13.x-red.svg)](https://laravel.com)
 [![Vue](https://img.shields.io/badge/Vue-3.x-green.svg)](https://vuejs.org)
 [![Tailwind CSS](https://img.shields.io/badge/Tailwind-4.x-blue.svg)](https://tailwindcss.com)
@@ -169,6 +170,7 @@ drink_app/
 
 ## 6. Danh mục tài liệu tham khảo
 
+- [Lịch sử phiên bản (Changelog v1.0.0)](CHANGELOG.md)
 - [Hướng dẫn triển khai chi tiết](DEPLOY.md)
 - [Đặc tả nghiệp vụ hệ thống (SPEC)](doc/SPEC_smart-drink-recommendation-app.md)
 - [Thiết kế cơ sở dữ liệu (Database Schema)](doc/database/DATABASE_SCHEMA.md)
