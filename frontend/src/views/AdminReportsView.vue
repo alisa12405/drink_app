@@ -47,6 +47,10 @@ const abError = ref('')
 const RANK_MEDALS = ['🥇', '🥈', '🥉']
 
 const STRATEGY_LABELS = {
+  ai_barista_rag: 'AI Barista RAG (Ngôn ngữ tự nhiên)',
+  ai_barista_fallback: 'AI Barista (Dự phòng)',
+  ai_barista_no_match: 'AI Barista (Không khớp điều kiện)',
+  ai_barista_out_of_scope: 'AI Barista (Ngoài phạm vi)',
   hybrid_llm: 'M5: Hybrid + LLM Re-rank',
   hybrid: 'M4: Hybrid Multi-Signal',
   semantic_only: 'M3: Semantic Embedding',

@@ -265,8 +265,10 @@ Ràng buộc: UNIQUE `(user_id, order_id, drink_id)`.
 |---|---|---|---|---|
 | `id` | BIGINT UNSIGNED (PK, AI) | NO | | Khoá chính |
 | `user_id` | BIGINT UNSIGNED (FK → users.id) | NO | | User nhận gợi ý |
-| `strategy` | VARCHAR(50) | YES | NULL | Chiến lược sinh gợi ý (`popular`, `rule_based`, `semantic_only`, `hybrid`, `hybrid_llm`, fallback...) |
+| `strategy` | VARCHAR(50) | YES | NULL | Chiến lược sinh gợi ý (`popular`, `rule_based`, `semantic_only`, `hybrid`, `hybrid_llm`, `ai_barista_rag`, `ai_barista_fallback`, fallback...) |
 | `experiment_variant` | VARCHAR(50) | YES | NULL | Nhóm A/B test (`control_rule`, `treatment_hybrid`, `treatment_hybrid_llm`, `admin_override`) |
+| `query_text` | VARCHAR(300) | YES | NULL | Câu truy vấn tự nhiên AI Barista đã lọc PII (SPEC-04) |
+| `extracted_constraints` | JSON | YES | NULL | JSON ràng buộc trích xuất ở Bước 1 AI Barista (SPEC-04) |
 | `context_snapshot` | JSON | YES | NULL | Ngữ cảnh tại thời điểm gợi ý |
 | `candidate_drink_ids` | JSON | YES | NULL | Top 10 ID sau pre-filter + scoring + MMR |
 | `final_ranked_ids` | JSON | YES | NULL | Top 5 ID sau khi LLM re-rank |

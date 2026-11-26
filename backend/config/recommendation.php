@@ -147,4 +147,37 @@ return [
         'input_per_1m_usd' => (float) env('OPENAI_RERANK_INPUT_COST_PER_1M', 0.15),
         'output_per_1m_usd' => (float) env('OPENAI_RERANK_OUTPUT_COST_PER_1M', 0.60),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Natural-Language AI Barista (SPEC-04: Constraint-First RAG)
+    |--------------------------------------------------------------------------
+    */
+    'barista' => [
+        'query_embedding_cache_ttl' => 600,
+        'query_vector_weight' => 0.65,
+        'profile_vector_weight' => 0.35,
+        'extractor_timeout' => (int) env('OPENAI_BARISTA_EXTRACTOR_TIMEOUT', 6),
+        'rerank_timeout' => (int) env('OPENAI_BARISTA_RERANK_TIMEOUT', 12),
+        'weights' => [
+            'cold' => [
+                'semantic' => 0.60,
+                'collaborative' => 0.00,
+                'context_popularity' => 0.25,
+                'rating' => 0.15,
+            ],
+            'warm' => [
+                'semantic' => 0.55,
+                'collaborative' => 0.15,
+                'context_popularity' => 0.15,
+                'rating' => 0.15,
+            ],
+            'active' => [
+                'semantic' => 0.55,
+                'collaborative' => 0.15,
+                'context_popularity' => 0.15,
+                'rating' => 0.15,
+            ],
+        ],
+    ],
 ];

@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\Rating;
 use App\Models\User;
 use App\Models\UserPreference;
+use App\Services\DrinkAllergyFilterService;
 use App\Services\EmbeddingService;
 use Illuminate\Support\Collection;
 
@@ -18,6 +19,7 @@ class HybridScoringService
         private readonly EmbeddingService $embeddingService,
         private readonly CollaborativeSignalService $collaborativeService,
         private readonly ContextPopularityService $contextPopularityService,
+        private readonly DrinkAllergyFilterService $allergyFilterService,
     ) {}
 
     public function resolveUserTier(?UserPreference $preference, int $doneOrderCount, int $ratingCount): string
@@ -56,6 +58,87 @@ class HybridScoringService
         array $context,
         bool $hasSemanticRanking,
     ): array {
+        $shared = $this->collectScoringContext($user, $preference, $drinks, $context, 'recommendation.weights');
+        $profileVector = $preference?->profile_embedding ?? [];
+        $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
+
+        $candidates = $this->buildScoredCandidates(
+            $drinks,
+            $shared,
+            function (Drink $drink) use ($profileVector, $tasteTags, $hasSemanticRanking): float {
+                return $hasSemanticRanking
+                    ? max(0.0, $this->embeddingService->cosineSimilarity($profileVector, $drink->description_embedding ?? []))
+                    : $this->tagOverlapScore($tasteTags, $drink->tags ?? []);
+            },
+        );
+
+        return [
+            'user_tier' => $shared['user_tier'],
+            'weights' => $shared['weights'],
+            'candidates' => $candidates,
+        ];
+    }
+
+    /**
+     * Query-aware multi-signal hybrid scoring for natural-language AI Barista (SPEC-04).
+     *
+     * @param  Collection<int, Drink>  $drinks
+     * @param  array<string, mixed>  $context
+     * @param  array<string, mixed>  $constraints
+     * @param  float[]|null  $blendedQueryVector
+     * @return array{
+     *     user_tier: string,
+     *     weights: array<string, float>,
+     *     candidates: Collection<int, array<string, mixed>>
+     * }
+     */
+    public function scoreCandidatesForQuery(
+        User $user,
+        ?UserPreference $preference,
+        Collection $drinks,
+        array $context,
+        array $constraints,
+        ?array $blendedQueryVector = null,
+    ): array {
+        $shared = $this->collectScoringContext($user, $preference, $drinks, $context, 'recommendation.barista.weights');
+        $semanticQuery = trim((string) ($constraints['semantic_query'] ?? ''));
+        $queryTokens = $this->tokenizeVietnamese($semanticQuery);
+        $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
+        $vectorDim = is_array($blendedQueryVector) ? count($blendedQueryVector) : 0;
+
+        $candidates = $this->buildScoredCandidates(
+            $drinks,
+            $shared,
+            function (Drink $drink) use ($blendedQueryVector, $vectorDim, $queryTokens, $tasteTags): float {
+                $drinkVec = $drink->description_embedding ?? [];
+                if ($vectorDim > 0 && is_array($drinkVec) && count($drinkVec) === $vectorDim) {
+                    return max(0.0, $this->embeddingService->cosineSimilarity($blendedQueryVector, $drinkVec));
+                }
+
+                return $this->queryKeywordScore($drink, $queryTokens, $tasteTags);
+            },
+            fn (Drink $drink): float => $this->constraintSoftBonus($drink, $constraints),
+        );
+
+        return [
+            'user_tier' => $shared['user_tier'],
+            'weights' => $shared['weights'],
+            'candidates' => $candidates,
+        ];
+    }
+
+    /**
+     * @param  Collection<int, Drink>  $drinks
+     * @param  array<string, mixed>  $context
+     * @return array<string, mixed>
+     */
+    private function collectScoringContext(
+        User $user,
+        ?UserPreference $preference,
+        Collection $drinks,
+        array $context,
+        string $weightsConfigPrefix,
+    ): array {
         $doneOrderCount = Order::query()
             ->where('user_id', $user->id)
             ->where('status', OrderStatus::Done->value)
@@ -65,10 +148,7 @@ class HybridScoringService
             ->get(['drink_id', 'rating']);
 
         $userTier = $this->resolveUserTier($preference, $doneOrderCount, $userRatings->count());
-        $weights = $this->weightsForTier($userTier);
-
-        $profileVector = $preference?->profile_embedding ?? [];
-        $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
+        $weights = $this->weightsForTier($userTier, $weightsConfigPrefix);
 
         $cfScores = $weights['collaborative'] > 0.0
             ? $this->collaborativeService->scoresForUser($user, $drinks)
@@ -99,41 +179,57 @@ class HybridScoringService
                 ->all()
             : [];
 
-        $personalHighBonus = (float) config('recommendation.rating.personal_high_bonus', 0.25);
-        $noveltyPenaltyValue = (float) config('recommendation.penalties.recent_24h_novelty', 0.10);
+        return [
+            'user_tier' => $userTier,
+            'weights' => $weights,
+            'cfScores' => $cfScores,
+            'ctxScores' => $ctxScores,
+            'globalRatings' => $globalRatings,
+            'highRatedIds' => $highRatedIds,
+            'lowRatedMap' => $lowRatedMap,
+            'recent24hIds' => $recent24hIds,
+            'personalHighBonus' => (float) config('recommendation.rating.personal_high_bonus', 0.25),
+            'noveltyPenaltyValue' => (float) config('recommendation.penalties.recent_24h_novelty', 0.10),
+        ];
+    }
 
-        $candidates = $drinks
-            ->map(function (Drink $drink) use (
-                $profileVector,
-                $tasteTags,
-                $hasSemanticRanking,
-                $cfScores,
-                $ctxScores,
-                $globalRatings,
-                $highRatedIds,
-                $lowRatedMap,
-                $recent24hIds,
-                $weights,
-                $personalHighBonus,
-                $noveltyPenaltyValue,
-            ): array {
-                $semantic = $hasSemanticRanking
-                    ? max(0.0, $this->embeddingService->cosineSimilarity($profileVector, $drink->description_embedding ?? []))
-                    : $this->tagOverlapScore($tasteTags, $drink->tags ?? []);
-                $collaborative = (float) ($cfScores[$drink->id] ?? 0.0);
-                $contextPopularity = (float) ($ctxScores[$drink->id] ?? 0.0);
+    /**
+     * @param  Collection<int, Drink>  $drinks
+     * @param  array<string, mixed>  $shared
+     * @param  callable(Drink): float  $semanticResolver
+     * @param  (callable(Drink): float)|null  $bonusResolver
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function buildScoredCandidates(
+        Collection $drinks,
+        array $shared,
+        callable $semanticResolver,
+        ?callable $bonusResolver = null,
+    ): Collection {
+        $weights = $shared['weights'];
 
-                $ratingBase = (float) ($globalRatings[$drink->id] ?? 0.8);
-                $rating = min(1.0, $ratingBase + (in_array($drink->id, $highRatedIds, true) ? $personalHighBonus : 0.0));
+        return $drinks
+            ->map(function (Drink $drink) use ($shared, $weights, $semanticResolver, $bonusResolver): array {
+                $semantic = min(1.0, max(0.0, (float) $semanticResolver($drink)));
+                $collaborative = (float) ($shared['cfScores'][$drink->id] ?? 0.0);
+                $contextPopularity = (float) ($shared['ctxScores'][$drink->id] ?? 0.0);
 
-                $negativePenalty = $this->negativeRatingPenalty($lowRatedMap[$drink->id] ?? null);
-                $noveltyPenalty = in_array($drink->id, $recent24hIds, true) ? $noveltyPenaltyValue : 0.0;
+                $ratingBase = (float) ($shared['globalRatings'][$drink->id] ?? 0.8);
+                $rating = min(
+                    1.0,
+                    $ratingBase + (in_array($drink->id, $shared['highRatedIds'], true) ? $shared['personalHighBonus'] : 0.0),
+                );
+
+                $negativePenalty = $this->negativeRatingPenalty($shared['lowRatedMap'][$drink->id] ?? null);
+                $noveltyPenalty = in_array($drink->id, $shared['recent24hIds'], true) ? $shared['noveltyPenaltyValue'] : 0.0;
                 $totalPenalty = $negativePenalty + $noveltyPenalty;
+                $softBonus = $bonusResolver !== null ? (float) $bonusResolver($drink) : 0.0;
 
                 $weightedTotal = ($weights['semantic'] * $semantic)
                     + ($weights['collaborative'] * $collaborative)
                     + ($weights['context_popularity'] * $contextPopularity)
                     + ($weights['rating'] * $rating)
+                    + $softBonus
                     - $totalPenalty;
 
                 $finalScore = round(max(0.0, min(1.0, $weightedTotal)), 4);
@@ -159,20 +255,93 @@ class HybridScoringService
             ->sort(static fn (array $left, array $right): int => $right['score'] <=> $left['score']
                 ?: $left['drink_id'] <=> $right['drink_id'])
             ->values();
+    }
 
-        return [
-            'user_tier' => $userTier,
-            'weights' => $weights,
-            'candidates' => $candidates,
-        ];
+    /**
+     * @return list<string>
+     */
+    private function tokenizeVietnamese(string $text): array
+    {
+        $normalized = $this->allergyFilterService->normalizeText($text);
+        if ($normalized === '') {
+            return [];
+        }
+
+        $stopWords = ['do', 'uong', 'mon', 'nuoc', 'muon', 'thich', 'can', 'cho', 'duoi', 'tren', 'nay', 'hom', 'khong', 'co', 'va', 'nhung'];
+        $tokens = array_filter(
+            explode(' ', $normalized),
+            static fn (string $token): bool => mb_strlen($token) >= 2 && ! in_array($token, $stopWords, true),
+        );
+
+        return array_values(array_unique($tokens));
+    }
+
+    /**
+     * @param  list<string>  $queryTokens
+     * @param  list<string>  $tasteTags
+     */
+    private function queryKeywordScore(Drink $drink, array $queryTokens, array $tasteTags): float
+    {
+        $tagScore = $this->tagOverlapScore($tasteTags, $drink->tags ?? []);
+        if ($queryTokens === []) {
+            return $tagScore;
+        }
+
+        $haystack = $this->allergyFilterService->normalizeText(implode(' ', array_filter([
+            $drink->name,
+            $drink->category,
+            $drink->description ?? '',
+            $drink->ingredients ?? '',
+            implode(' ', $drink->tags ?? []),
+        ])));
+
+        $matched = 0;
+        foreach ($queryTokens as $token) {
+            if (str_contains($haystack, $token)) {
+                $matched++;
+            }
+        }
+
+        $queryOverlap = min(1.0, $matched / max(1, count($queryTokens)));
+
+        return min(1.0, (0.75 * $queryOverlap) + (0.25 * $tagScore));
+    }
+
+    /**
+     * @param  array<string, mixed>  $constraints
+     */
+    private function constraintSoftBonus(Drink $drink, array $constraints): float
+    {
+        $bonus = 0.0;
+        $tags = array_map('strtolower', $drink->tags ?? []);
+        $allergens = is_array($drink->allergens) ? $drink->allergens : [];
+
+        if (($constraints['caffeine_preference'] ?? null) === 'high') {
+            if (in_array('caffeine', $allergens, true) || array_intersect(['coffee', 'matcha', 'ca_phe'], $tags) !== []) {
+                $bonus += 0.08;
+            }
+        }
+
+        $sweetness = $constraints['sweetness_preference'] ?? null;
+        if (in_array($sweetness, ['less_sweet', 'no_sugar'], true)) {
+            if (array_intersect(['less_sweet', 'no_added_sugar', 'refreshing', 'fresh'], $tags) !== []) {
+                $bonus += 0.06;
+            }
+        } elseif ($sweetness === 'sweet') {
+            if (array_intersect(['sweet', 'milky', 'chocolate'], $tags) !== []) {
+                $bonus += 0.06;
+            }
+        }
+
+        return min(0.12, $bonus);
     }
 
     /**
      * @return array{semantic: float, collaborative: float, context_popularity: float, rating: float}
      */
-    public function weightsForTier(string $tier): array
+    public function weightsForTier(string $tier, string $configPrefix = 'recommendation.weights'): array
     {
-        $configured = config("recommendation.weights.{$tier}");
+        $configured = config("{$configPrefix}.{$tier}");
         if (is_array($configured)) {
             return [
                 'semantic' => (float) ($configured['semantic'] ?? 0.40),

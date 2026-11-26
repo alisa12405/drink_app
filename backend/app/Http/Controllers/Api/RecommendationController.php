@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Recommendation\AskBaristaRequest;
 use App\Http\Requests\Recommendation\GetRecommendationRequest;
 use App\Http\Requests\Recommendation\StoreRecommendationEventRequest;
 use App\Http\Resources\RecommendationResource;
 use App\Models\RecommendationEvent;
 use App\Models\RecommendationLog;
+use App\Services\Recommendation\AiBaristaService;
 use App\Services\RecommendationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -15,7 +17,10 @@ use Illuminate\Validation\ValidationException;
 
 class RecommendationController extends Controller
 {
-    public function __construct(private readonly RecommendationService $recommendationService) {}
+    public function __construct(
+        private readonly RecommendationService $recommendationService,
+        private readonly AiBaristaService $aiBaristaService,
+    ) {}
 
     public function context(GetRecommendationRequest $request): JsonResponse
     {
@@ -38,6 +43,20 @@ class RecommendationController extends Controller
             isset($validated['lon']) ? (float) $validated['lon'] : null,
             $validated['occasion'] ?? null,
             $validated['strategy_override'] ?? null,
+        );
+
+        return RecommendationResource::collection($result['recommendations'])
+            ->additional(['meta' => $result['meta']]);
+    }
+
+    public function ask(AskBaristaRequest $request): AnonymousResourceCollection
+    {
+        $validated = $request->validated();
+        $result = $this->aiBaristaService->ask(
+            $request->user(),
+            (string) $validated['query'],
+            isset($validated['lat']) ? (float) $validated['lat'] : null,
+            isset($validated['lon']) ? (float) $validated['lon'] : null,
         );
 
         return RecommendationResource::collection($result['recommendations'])

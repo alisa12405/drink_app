@@ -47,6 +47,7 @@ export const drinksApi = {
 export const recommendationsApi = {
   context: (params) => apiClient.get('/recommendation-context', { params }),
   list: (params) => apiClient.get('/recommendations', { params }),
+  ask: (payload) => apiClient.post('/recommendations/ask', payload),
   trackEvent: (logId, payload) => apiClient.post(`/recommendations/${logId}/events`, payload),
 }
 

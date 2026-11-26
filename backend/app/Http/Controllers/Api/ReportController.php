@@ -120,7 +120,9 @@ class ReportController extends Controller
             )
             ->latest()
             ->limit($limit)
-            ->get(['id', 'user_id', 'final_ranked_ids', 'created_at']);
+            ->get(['id', 'user_id', 'final_ranked_ids', 'created_at'])
+            ->filter(fn (RecommendationLog $log): bool => ! empty($log->final_ranked_ids))
+            ->values();
 
         $totalLogs = $logs->count();
         $convertedLogs = 0;

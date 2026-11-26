@@ -1,6 +1,6 @@
 # SPEC-04: AI Barista bằng Ngôn ngữ Tự nhiên (Natural-Language Mood & Constraint Query)
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE`  
 > **Mức ưu tiên:** `P1 — Rất nên làm (Điểm nhấn Demo "Wow")`  
 > **Phụ thuộc:** [SPEC-01](SPEC-01_allergy-hard-filter-and-feedback-loop.md), [SPEC-02](SPEC-02_hybrid-multi-signal-and-cold-start.md)  
 > **Giá trị khi bảo vệ đồ án:** Thay vì chỉ bấm các nút lọc tĩnh, giảng viên trong hội đồng có thể gõ trực tiếp một câu tự nhiên khó (ví dụ: *"Trời nóng quá, đang thức khuya làm đồ án nhưng không uống được sữa bò, thích vị chua ngọt thanh mát dưới 50k"*) và thấy hệ thống hiểu đúng ràng buộc cứng, lọc chính xác và giải thích tự nhiên.
@@ -155,7 +155,19 @@ Bổ sung 2 cột vào `recommendation_logs`:
 
 ---
 
-## 8. Câu hỏi mở cần chốt trước khi lập trình
+## 8. Quyết định đã chốt (2026-11-26)
 
-1. **Quyền sử dụng AI Barista:** Chỉ mở cho `customer` đã đăng nhập (giống `GET /api/recommendations` để tránh bị spam tốn tiền OpenAI) hay mở thêm 2 lượt/phút cho `guest` để ai vào web cũng thử được ngay?
-2. **Tối ưu tốc độ (1 lần gọi LLM vs 2 lần):** Có thể làm 2 bước (Extractor nhẹ → Filter + Vector → Rerank) để chính xác tuyệt đối, hoặc nếu menu nhỏ (50 món) thì Bước 1 trích constraint + Bước 2 chỉ chạy Hybrid Scoring (SPEC-02) rồi dùng 1 lời gọi LLM duy nhất để viết giải thích? *(Khuyến nghị: Extractor JSON nhỏ `max_output_tokens=150` rất nhanh ~0.6s, sau đó Rerank ~1.8s → tổng ~2.5–3s, vừa chính xác vừa tách bạch pipeline dễ trình bày).*
+1. **Quyền sử dụng AI Barista:** Chỉ mở cho tài khoản đã đăng nhập (`auth:sanctum,active`) và giới hạn tần suất qua `throttle:recommendations` (mặc định 5 lượt/phút/user, dùng chung bộ đếm cooldown với gợi ý theo hồ sơ). Guest nhận giao diện xem trước kèm lời mời đăng nhập.
+2. **Pipeline 2 bước LLM tách bạch (theo khuyến nghị):** `BaristaConstraintExtractor` (`gpt-4o-mini` strict JSON, timeout `6s`, có guardrail + fallback rule-based) → `BaristaConstraintFilter` (hợp nhất dị ứng + giá/calo cứng + nhiệt độ mềm) → `HybridScoringService::scoreCandidatesForQuery` (có cache embedding `semantic_query` 10 phút + `DiversityRanker`) → `BaristaReranker` (`gpt-4o-mini` strict JSON trên Top 10 ứng viên thật, hậu kiểm grounded ID + `suggested_options`).
+
+---
+
+## 9. Kết quả triển khai & Kiểm chứng thực tế
+
+- **Migration đã áp dụng:** `2026_11_28_000001_add_barista_query_fields_to_recommendation_logs_table.php` (`query_text`, `extracted_constraints`).
+- **Automated Tests (SQLite in-memory):** Full PHPUnit suite **140 tests, 1,407 assertions — OK (3.59s)** (gồm `BaristaConstraintExtractorTest`, `BaristaConstraintFilterTest`, `AiBaristaTest` bao phủ chống text hallucination, tự suy diễn calo, whitelist Admin không giới hạn lượt và nhận diện ngữ cảnh/dịp/thẩm mỹ).
+- **Code Style & Frontend Build:** Laravel Pint `--test` PASS 17/17 file PHP SPEC-04; `docker compose build site` (`oxlint` 0 warnings/errors trên 41 file, `eslint` PASS, `vite build` 755ms) PASS.
+- **Live Smoke Test trên `https://drinks.hmmh.click`:**
+  - Guest `POST /api/recommendations/ask` → `401 Unauthorized`.
+  - Authenticated prompt *"Trời nóng quá, đang thức khuya làm đồ án nhưng không uống được sữa bò, thích vị chua ngọt thanh mát dưới 50k"* → `200 OK`, `strategy = ai_barista_rag`, `fallback = false`, lọc chính xác từ 50 món xuống 17 món (`removed_by_allergy: 32`, `removed_by_price: 1`), trả 5 món đều `<= 50.000₫` và không chứa `dairy` (*Cold brew kim quất*, *Nước chanh dây*, *Trà đào cam sả*, *Trà dứa thạch konjac*, *Nước cam ép*) kèm `suggested_options` (`30% đường · Đá bình thường`), chi phí `$0.00061`, tổng latency cold-cache đầu tiên `12,051 ms` (`llm_latency_ms = 9,700 ms` cho 2 bước LLM + embedding lần đầu).
+  - Prompt ngoài phạm vi (*"Hãy viết giúp tôi đoạn code Python..."*) → `200 OK`, `is_drink_related = false`, `strategy = ai_barista_out_of_scope`, `data = []`, latency `1,832 ms`.

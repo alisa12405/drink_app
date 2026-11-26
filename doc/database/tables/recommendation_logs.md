@@ -10,8 +10,10 @@ Ghi log mỗi lượt gợi ý được sinh ra: ngữ cảnh lúc đó, danh s�
 |---|---|---|---|---|---|
 | `id` | BIGINT UNSIGNED | NO | AUTO_INCREMENT | PK | Khoá chính |
 | `user_id` | BIGINT UNSIGNED | NO | | FK → `users.id`, INDEX | User nhận gợi ý |
-| `strategy` | VARCHAR(50) | YES | NULL | INDEX | Chiến lược sinh gợi ý (`popular`, `rule_based`, `semantic_only`, `hybrid`, `hybrid_llm`, `semantic_fallback`, `profile_rule_fallback`, `popular_fallback`) |
+| `strategy` | VARCHAR(50) | YES | NULL | INDEX | Chiến lược sinh gợi ý (`popular`, `rule_based`, `semantic_only`, `hybrid`, `hybrid_llm`, `ai_barista_rag`, `ai_barista_fallback`, `ai_barista_no_match`, `ai_barista_out_of_scope`, fallback...) |
 | `experiment_variant` | VARCHAR(50) | YES | NULL | INDEX | Nhóm thực nghiệm A/B (`control_rule`, `treatment_hybrid`, `treatment_hybrid_llm`, `admin_override`, hoặc `NULL`) |
+| `query_text` | VARCHAR(300) | YES | NULL | | Câu yêu cầu tự nhiên từ AI Barista (đã lọc PII SĐT/email — SPEC-04) |
+| `extracted_constraints` | JSON | YES | NULL | | Ràng buộc trích xuất từ AI Barista: `{exclude_allergens, preferred_temperature, max_price, max_calories, caffeine_preference, sweetness_preference}` (SPEC-04) |
 | `context_snapshot` | JSON | YES | NULL | | Ngữ cảnh tại thời điểm gợi ý: `{hour, weather, temperature}` |
 | `candidate_drink_ids` | JSON | YES | NULL | | Mảng ID món sau pre-filter + scoring + MMR (top 10) |
 | `final_ranked_ids` | JSON | YES | NULL | | Mảng ID món sau khi LLM re-rank (top 5) |

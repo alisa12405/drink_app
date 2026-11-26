@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   LogIn,
   MapPin,
+  MessageSquare,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -22,6 +23,7 @@ import { useCartStore } from '@/stores/cart'
 import { usePreferenceStore } from '@/stores/preference'
 import { useRecommendationStore } from '@/stores/recommendation'
 import { getCategoryEmoji } from '@/constants/drinkOptions'
+import AiBaristaBox from '@/components/menu/AiBaristaBox.vue'
 import DrinkDetailModal from '@/components/menu/DrinkDetailModal.vue'
 
 const router = useRouter()
@@ -32,6 +34,7 @@ const recStore = useRecommendationStore()
 
 const {
   context,
+  activeTab,
   recommendations,
   meta,
   occasion,
@@ -51,15 +54,25 @@ const showAuthModal = ref(false)
 const showPreferenceModal = ref(false)
 const selectedItem = ref(null)
 const selectedRank = ref(1)
+const selectedLogId = ref(null)
 const isDetailOpen = ref(false)
 let clockTimer
 
-function openDetail(item, itemIndex) {
+function openDetail(item, itemIndex, customLogId = null) {
   const rank = item.rank ?? itemIndex + 1
+  const logId = customLogId ?? meta.value?.recommendation_log_id ?? null
   selectedItem.value = item
   selectedRank.value = rank
+  selectedLogId.value = logId
   isDetailOpen.value = true
-  recStore.trackEvent(item.drink?.id, 'click', rank)
+  recStore.trackEvent(item.drink?.id, 'click', rank, logId)
+}
+
+function openBaristaDetail({ item, rank, logId }) {
+  selectedItem.value = item
+  selectedRank.value = rank
+  selectedLogId.value = logId
+  isDetailOpen.value = true
 }
 
 function closeDetail() {
@@ -75,7 +88,7 @@ function addCardToCart(item, itemIndex) {
 function handleAddFromDetail(payload) {
   cart.addItem(payload.drink, payload.options)
   if (Number(payload.drink?.id) === Number(selectedItem.value?.drink?.id)) {
-    recStore.trackEvent(payload.drink?.id, 'add_to_cart', selectedRank.value)
+    recStore.trackEvent(payload.drink?.id, 'add_to_cart', selectedRank.value, selectedLogId.value)
   }
 }
 
@@ -275,69 +288,115 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <div class="mt-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 border-t border-border/60 pt-4">
-      <div class="flex flex-col sm:flex-row gap-2.5">
-        <select
-          v-if="auth.isAuthenticated"
-          v-model="occasion"
-          class="h-10 rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 shadow-2xs"
-          aria-label="Ngữ cảnh hiện tại"
-        >
-          <option value="">🎯 Ngữ cảnh bất kỳ</option>
-          <option value="học tập hoặc làm việc">📚 Học tập / làm việc</option>
-          <option value="sau khi vận động">🏃 Sau khi vận động</option>
-          <option value="thư giãn">☕ Thư giãn</option>
-          <option value="gặp gỡ bạn bè">👥 Gặp gỡ bạn bè</option>
-        </select>
-        <select
-          v-if="isAdmin"
-          v-model="strategyOverride"
-          class="h-10 rounded-xl border border-amber-300/80 bg-amber-50/70 px-3 text-xs font-semibold text-amber-900 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 shadow-2xs"
-          aria-label="Chiến lược AI (Demo)"
-        >
-          <option value="">🧪 Chiến lược: Mặc định</option>
-          <option value="popular">M1: Phổ biến toàn quán</option>
-          <option value="rule">M2: Rule-based ngữ cảnh</option>
-          <option value="semantic">M3: Semantic Embedding</option>
-          <option value="hybrid">M4: Hybrid đa tín hiệu</option>
-          <option value="hybrid_llm">M5: Hybrid + LLM Re-rank</option>
-        </select>
+    <!-- Mode Switcher Tabs: Profile Recommendation vs Natural-Language AI Barista -->
+    <div class="mt-5 border-t border-border/60 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div class="inline-flex p-1 rounded-xl bg-card/85 border border-border shadow-2xs self-start" role="tablist" aria-label="Chế độ gợi ý">
         <button
           type="button"
-          class="h-10 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60 shadow-2xs"
-          :disabled="isLocating"
-          @click="recStore.locateForWeather()"
+          role="tab"
+          :aria-selected="activeTab === 'profile'"
+          class="px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="
+            activeTab === 'profile'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="activeTab = 'profile'"
         >
-          <LoaderCircle v-if="isLocating" :size="14" class="animate-spin" />
-          <MapPin v-else :size="14" />
-          <span>Cập nhật vị trí thời tiết</span>
+          <Sparkles :size="14" />
+          <span>Gợi ý theo hồ sơ</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'barista'"
+          class="px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="
+            activeTab === 'barista'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="activeTab = 'barista'"
+        >
+          <MessageSquare :size="14" />
+          <span>Hỏi AI Barista</span>
         </button>
       </div>
 
       <button
         type="button"
-        class="h-11 rounded-xl bg-gradient-to-r from-primary to-primary-hover px-5 text-sm font-bold text-primary-foreground hover:shadow-md hover:shadow-primary/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60"
-        :disabled="isLoading || cooldownSeconds > 0"
-        @click="onRecommendationClick"
+        class="h-10 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60 shadow-2xs self-start sm:self-auto cursor-pointer"
+        :disabled="isLocating"
+        @click="recStore.locateForWeather()"
       >
-        <LoaderCircle v-if="isLoading" :size="16" class="animate-spin" />
-        <RefreshCw v-else-if="hasRequested" :size="16" />
-        <Sparkles v-else :size="16" />
-        <span>
-          {{
-            cooldownSeconds > 0
-              ? `Thử lại sau ${cooldownSeconds}s`
-              : hasRequested
-                ? 'Làm mới gợi ý'
-                : 'Nhận gợi ý cho bạn'
-          }}
-        </span>
+        <LoaderCircle v-if="isLocating" :size="14" class="animate-spin" />
+        <MapPin v-else :size="14" />
+        <span>Cập nhật vị trí thời tiết</span>
       </button>
     </div>
 
-    <p v-if="locationMessage" class="text-[11px] text-muted-foreground mt-3">
+    <p v-if="locationMessage" class="text-[11px] text-muted-foreground mt-2.5">
       {{ locationMessage }}
     </p>
+
+    <!-- Tab 2: Natural-Language AI Barista (SPEC-04) -->
+    <AiBaristaBox
+      v-if="activeTab === 'barista'"
+      @open-detail="openBaristaDetail"
+      @require-auth="showAuthModal = true"
+    />
+
+    <!-- Tab 1: Profile-Based Recommendations -->
+    <template v-else>
+      <div class="mt-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div class="flex flex-col sm:flex-row gap-2.5">
+          <select
+            v-if="auth.isAuthenticated"
+            v-model="occasion"
+            class="h-10 rounded-xl border border-border bg-card px-3 text-xs font-medium text-foreground outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 shadow-2xs"
+            aria-label="Ngữ cảnh hiện tại"
+          >
+            <option value="">🎯 Ngữ cảnh bất kỳ</option>
+            <option value="học tập hoặc làm việc">📚 Học tập / làm việc</option>
+            <option value="sau khi vận động">🏃 Sau khi vận động</option>
+            <option value="thư giãn">☕ Thư giãn</option>
+            <option value="gặp gỡ bạn bè">👥 Gặp gỡ bạn bè</option>
+          </select>
+          <select
+            v-if="isAdmin"
+            v-model="strategyOverride"
+            class="h-10 rounded-xl border border-amber-300/80 bg-amber-50/70 px-3 text-xs font-semibold text-amber-900 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 shadow-2xs"
+            aria-label="Chiến lược AI (Demo)"
+          >
+            <option value="">🧪 Chiến lược: Mặc định</option>
+            <option value="popular">M1: Phổ biến toàn quán</option>
+            <option value="rule">M2: Rule-based ngữ cảnh</option>
+            <option value="semantic">M3: Semantic Embedding</option>
+            <option value="hybrid">M4: Hybrid đa tín hiệu</option>
+            <option value="hybrid_llm">M5: Hybrid + LLM Re-rank</option>
+          </select>
+        </div>
+
+        <button
+          type="button"
+          class="h-11 rounded-xl bg-gradient-to-r from-primary to-primary-hover px-5 text-sm font-bold text-primary-foreground hover:shadow-md hover:shadow-primary/20 transition-all flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+          :disabled="isLoading || cooldownSeconds > 0"
+          @click="onRecommendationClick"
+        >
+          <LoaderCircle v-if="isLoading" :size="16" class="animate-spin" />
+          <RefreshCw v-else-if="hasRequested" :size="16" />
+          <Sparkles v-else :size="16" />
+          <span>
+            {{
+              cooldownSeconds > 0
+                ? `Thử lại sau ${cooldownSeconds}s`
+                : hasRequested
+                  ? 'Làm mới gợi ý'
+                  : 'Nhận gợi ý cho bạn'
+            }}
+          </span>
+        </button>
+      </div>
 
     <!-- Skeletons when loading recommendations -->
     <div
@@ -499,6 +558,7 @@ onBeforeUnmount(() => {
     <p v-else-if="hasRequested" class="text-xs text-muted-foreground mt-4">
       Chưa có món phù hợp để gợi ý. Bạn vẫn có thể chọn từ menu bên dưới.
     </p>
+    </template>
   </section>
 
   <!-- Drink Detail & AI Recommendation Explanation Modal -->

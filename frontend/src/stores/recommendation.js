@@ -30,18 +30,25 @@ export const useRecommendationStore = defineStore('recommendation', () => {
   const cachedCoords = readCachedCoords()
 
   const context = ref(cached?.context ?? null)
+  const activeTab = ref(cached?.activeTab === 'barista' ? 'barista' : 'profile')
   const recommendations = ref(cached?.recommendations ?? [])
   const meta = ref(cached?.meta ?? null)
   const occasion = ref(cached?.occasion ?? '')
   const strategyOverride = ref('')
   const hasRequested = ref(Boolean(cached?.hasRequested))
+  const baristaQuery = ref(cached?.baristaQuery ?? '')
+  const baristaRecommendations = ref(cached?.baristaRecommendations ?? [])
+  const baristaMeta = ref(cached?.baristaMeta ?? null)
+  const hasAskedBarista = ref(Boolean(cached?.hasAskedBarista))
   const coordinates = ref(cachedCoords ?? null)
   const trackedEvents = new Set()
 
   const isContextLoading = ref(false)
   const isLoading = ref(false)
+  const isBaristaLoading = ref(false)
   const isLocating = ref(false)
   const errorMessage = ref('')
+  const baristaError = ref('')
   const locationMessage = ref(cachedCoords ? 'Đã lưu vị trí trước đó' : '')
   const cooldownSeconds = ref(0)
   let cooldownTimer = null
@@ -52,10 +59,15 @@ export const useRecommendationStore = defineStore('recommendation', () => {
         REC_STORAGE_KEY,
         JSON.stringify({
           context: context.value,
+          activeTab: activeTab.value,
           recommendations: recommendations.value,
           meta: meta.value,
           occasion: occasion.value,
           hasRequested: hasRequested.value,
+          baristaQuery: baristaQuery.value,
+          baristaRecommendations: baristaRecommendations.value,
+          baristaMeta: baristaMeta.value,
+          hasAskedBarista: hasAskedBarista.value,
         }),
       )
     } catch {
@@ -195,8 +207,46 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     }
   }
 
-  function trackEvent(drinkId, eventType, rankPosition = 1) {
-    const logId = meta.value?.recommendation_log_id
+  async function askBarista(rawQuery = baristaQuery.value) {
+    const trimmed = String(rawQuery ?? '').trim()
+    baristaQuery.value = trimmed
+    if (trimmed.length < 3) {
+      baristaError.value = 'Vui lòng nhập ít nhất 3 ký tự để AI Barista hiểu đúng nhu cầu của bạn.'
+      return
+    }
+
+    isBaristaLoading.value = true
+    hasAskedBarista.value = true
+    baristaError.value = ''
+
+    try {
+      const payload = { query: trimmed }
+      if (coordinates.value) {
+        payload.lat = coordinates.value.lat
+        payload.lon = coordinates.value.lon
+      }
+
+      const { data } = await recommendationsApi.ask(payload)
+      baristaRecommendations.value = data.data ?? []
+      baristaMeta.value = data.meta ?? null
+      if (data.meta?.context) {
+        context.value = data.meta.context
+      }
+      persist()
+    } catch (error) {
+      if (error.response?.status === 429) {
+        startCooldown(error.response.headers?.['retry-after'])
+      }
+      baristaError.value =
+        error.response?.data?.message ||
+        'AI Barista tạm thời chưa phản hồi được lúc này. Bạn có thể thử lại sau ít phút hoặc chọn từ menu bên dưới.'
+    } finally {
+      isBaristaLoading.value = false
+    }
+  }
+
+  function trackEvent(drinkId, eventType, rankPosition = 1, customLogId = null) {
+    const logId = customLogId ?? meta.value?.recommendation_log_id
     if (!logId || !drinkId || !eventType) return
 
     const dedupeKey = `${logId}:${drinkId}:${eventType}`
@@ -216,10 +266,16 @@ export const useRecommendationStore = defineStore('recommendation', () => {
   }
 
   function reset() {
+    activeTab.value = 'profile'
     recommendations.value = []
     meta.value = null
     hasRequested.value = false
     errorMessage.value = ''
+    baristaQuery.value = ''
+    baristaRecommendations.value = []
+    baristaMeta.value = null
+    hasAskedBarista.value = false
+    baristaError.value = ''
     trackedEvents.clear()
     try {
       sessionStorage.removeItem(REC_STORAGE_KEY)
@@ -230,22 +286,30 @@ export const useRecommendationStore = defineStore('recommendation', () => {
 
   return {
     context,
+    activeTab,
     recommendations,
     meta,
     occasion,
     strategyOverride,
     hasRequested,
+    baristaQuery,
+    baristaRecommendations,
+    baristaMeta,
+    hasAskedBarista,
     coordinates,
     isContextLoading,
     isLoading,
+    isBaristaLoading,
     isLocating,
     errorMessage,
+    baristaError,
     locationMessage,
     cooldownSeconds,
     loadContext,
     checkAndAutoLocate,
     locateForWeather,
     requestRecommendations,
+    askBarista,
     trackEvent,
     startCooldown,
     reset,

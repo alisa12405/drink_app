@@ -18,6 +18,10 @@ class RecommendationResource extends JsonResource
             'score' => $this->resource['score'],
             'explanation' => $this->resource['explanation'],
             'score_breakdown' => $this->resource['score_breakdown'] ?? null,
+            'suggested_options' => $this->when(
+                isset($this->resource['suggested_options']),
+                $this->resource['suggested_options'] ?? null,
+            ),
         ];
     }
 }

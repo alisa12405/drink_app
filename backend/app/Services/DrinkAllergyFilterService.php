@@ -234,6 +234,75 @@ class DrinkAllergyFilterService
     }
 
     /**
+     * Filter drinks using the user's preference rules merged with additional allergen tags (e.g. from NL prompt).
+     *
+     * @param  Collection<int, Drink>  $drinks
+     * @param  array<int, string>  $extraAllergens
+     * @return array{
+     *     safe: Collection<int, Drink>,
+     *     removed_count: int,
+     *     profile_allergens: list<string>,
+     *     merged_allergens: list<string>
+     * }
+     */
+    public function filterWithExtraAllergens(
+        Collection $drinks,
+        ?UserPreference $preference,
+        array $extraAllergens = [],
+    ): array {
+        $rules = $preference !== null
+            ? $this->extractRules($preference)
+            : ['allergens' => [], 'keywords' => []];
+
+        $profileAllergens = $rules['allergens'];
+        $validValues = AllergenTag::values();
+        $normalizedExtras = array_values(array_unique(array_filter(
+            $extraAllergens,
+            static fn (mixed $item): bool => is_string($item) && in_array($item, $validValues, true),
+        )));
+
+        $mergedAllergens = array_values(array_unique(array_merge($profileAllergens, $normalizedExtras)));
+        $mergedRules = [
+            'allergens' => $mergedAllergens,
+            'keywords' => $rules['keywords'],
+        ];
+
+        if ($drinks->isEmpty() || ($mergedRules['allergens'] === [] && $mergedRules['keywords'] === [])) {
+            return [
+                'safe' => $drinks->values(),
+                'removed_count' => 0,
+                'profile_allergens' => $profileAllergens,
+                'merged_allergens' => $mergedAllergens,
+            ];
+        }
+
+        $safe = $drinks
+            ->reject(fn (Drink $drink): bool => $this->hasConflict($drink, $mergedRules))
+            ->values();
+
+        return [
+            'safe' => $safe,
+            'removed_count' => $drinks->count() - $safe->count(),
+            'profile_allergens' => $profileAllergens,
+            'merged_allergens' => $mergedAllergens,
+        ];
+    }
+
+    /**
+     * Return allergen enum values resolved from a user's profile (avoid_allergens + allergy_notes).
+     *
+     * @return list<string>
+     */
+    public function resolvedProfileAllergens(?UserPreference $preference): array
+    {
+        if ($preference === null) {
+            return [];
+        }
+
+        return $this->extractRules($preference)['allergens'];
+    }
+
+    /**
      * Determine whether a drink violates the user's declared allergens or allergy notes.
      */
     public function violates(Drink $drink, ?UserPreference $preference): bool

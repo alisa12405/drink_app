@@ -21,6 +21,7 @@ import {
   SERVING_TEMPERATURE_OPTIONS,
   getAllergenLabel,
   getCategoryEmoji,
+  getIceLabel,
   resolveDefaultDrinkOptions,
 } from '@/constants/drinkOptions'
 
@@ -70,6 +71,25 @@ function applySmartDefaults(drink) {
     preferenceStore.preference,
     recStore.context?.temperature,
   )
+
+  const suggested = props.recommendation?.suggested_options
+  if (suggested && typeof suggested === 'object') {
+    let servingTemp = suggested.serving_temperature || defaults.serving_temperature
+    if (drink?.temperature_type === 'hot') servingTemp = 'hot'
+    if (drink?.temperature_type === 'cold') servingTemp = 'cold'
+
+    const sugarLevel = String(suggested.sugar_level || defaults.sugar_level)
+    const iceLevel = servingTemp === 'hot' ? 'no_ice' : suggested.ice_level || defaults.ice_level
+
+    selectedSugar.value = sugarLevel
+    selectedTemperature.value = servingTemp
+    selectedIce.value = iceLevel
+
+    const tempLabel = servingTemp === 'hot' ? 'Dùng nóng' : getIceLabel(iceLevel)
+    syncSummary.value = `Tự động chọn theo gợi ý AI Barista (${sugarLevel}% đường · ${tempLabel})`
+    return
+  }
+
   selectedSugar.value = defaults.sugar_level
   selectedTemperature.value = defaults.serving_temperature
   selectedIce.value = defaults.ice_level

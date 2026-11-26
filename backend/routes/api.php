@@ -33,6 +33,8 @@ Route::post('orders', [OrderController::class, 'store'])
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('recommendations', [RecommendationController::class, 'index'])
         ->middleware('throttle:recommendations');
+    Route::post('recommendations/ask', [RecommendationController::class, 'ask'])
+        ->middleware('throttle:recommendations');
     Route::post('recommendations/{recommendationLog}/events', [RecommendationController::class, 'storeEvent'])
         ->middleware('throttle:60,1');
 

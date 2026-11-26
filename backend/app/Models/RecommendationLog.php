@@ -11,6 +11,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'user_id',
     'strategy',
     'experiment_variant',
+    'query_text',
+    'extracted_constraints',
     'context_snapshot',
     'candidate_drink_ids',
     'final_ranked_ids',
@@ -32,6 +34,7 @@ class RecommendationLog extends Model
     protected function casts(): array
     {
         return [
+            'extracted_constraints' => 'array',
             'context_snapshot' => 'array',
             'candidate_drink_ids' => 'array',
             'final_ranked_ids' => 'array',
