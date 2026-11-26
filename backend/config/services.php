@@ -52,6 +52,14 @@ return [
         'cache_ttl' => (int) env('WEATHER_CACHE_TTL', 1800),
     ],
 
+    'geocoding' => [
+        'enabled' => (bool) env('GEOCODING_ENABLED', true),
+        'url' => env('GEOCODING_URL', 'https://nominatim.openstreetmap.org/reverse'),
+        'timeout' => (int) env('GEOCODING_TIMEOUT', 3),
+        'cache_ttl' => (int) env('GEOCODING_CACHE_TTL', 86400),
+        'user_agent' => env('GEOCODING_USER_AGENT', 'SmartDrinkApp/1.0 (https://drinks.hmmh.click)'),
+    ],
+
     'recommendation' => [
         'timezone' => env('RECOMMENDATION_TIMEZONE', 'Asia/Ho_Chi_Minh'),
         'rate_limit_per_minute' => (int) env('RECOMMENDATION_RATE_LIMIT_PER_MINUTE', 5),

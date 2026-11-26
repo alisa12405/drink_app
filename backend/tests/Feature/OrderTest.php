@@ -6,11 +6,14 @@ use App\Enums\IceLevel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\SugarLevel;
+use App\Enums\TemperatureType;
 use App\Models\Drink;
 use App\Models\Order;
 use App\Models\User;
 use App\Models\UserPreference;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -83,8 +86,8 @@ class OrderTest extends TestCase
         ]);
         Sanctum::actingAs($user);
 
-        $tra = Drink::factory()->create(['name' => 'Trà đào', 'price' => 39000]);
-        $cafe = Drink::factory()->create(['name' => 'Cà phê sữa', 'price' => 25000]);
+        $tra = Drink::factory()->create(['name' => 'Trà đào', 'price' => 39000, 'temperature_type' => TemperatureType::Cold]);
+        $cafe = Drink::factory()->create(['name' => 'Cà phê sữa', 'price' => 25000, 'temperature_type' => TemperatureType::Both]);
 
         $response = $this->postJson('/api/orders', [
             'items' => [
@@ -218,5 +221,132 @@ class OrderTest extends TestCase
 
         $this->patchJson("/api/orders/{$confirmedOrder->id}/cancel")
             ->assertStatus(422);
+    }
+
+    public function test_order_captures_real_weather_snapshot_when_coordinates_provided(): void
+    {
+        Cache::flush();
+        config([
+            'services.weather.provider' => 'openweather',
+            'services.weather.key' => 'weather-test-key',
+        ]);
+        Http::fake([
+            'api.openweathermap.org/*' => Http::response([
+                'weather' => [['main' => 'Rain']],
+                'main' => ['temp' => 24.5],
+            ]),
+        ]);
+
+        Sanctum::actingAs(User::factory()->create());
+        $drink = Drink::factory()->create();
+
+        $response = $this->postJson('/api/orders', [
+            'items' => [['drink_id' => $drink->id, 'quantity' => 1]],
+            'lat' => 10.7769,
+            'lon' => 106.7009,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.context_snapshot.weather', 'rain')
+            ->assertJsonPath('data.context_snapshot.temperature', 24.5);
+
+        $this->assertNotNull($response->json('data.context_snapshot.weather_captured_at'));
+    }
+
+    public function test_order_still_succeeds_when_weather_provider_fails(): void
+    {
+        Cache::flush();
+        config([
+            'services.weather.provider' => 'openweather',
+            'services.weather.key' => 'weather-test-key',
+        ]);
+        Http::fake([
+            'api.openweathermap.org/*' => Http::response(['message' => 'error'], 500),
+        ]);
+
+        Sanctum::actingAs(User::factory()->create());
+        $drink = Drink::factory()->create();
+
+        $this->postJson('/api/orders', [
+            'items' => [['drink_id' => $drink->id, 'quantity' => 1]],
+            'lat' => 10.7769,
+            'lon' => 106.7009,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.context_snapshot.weather', null)
+            ->assertJsonPath('data.context_snapshot.temperature', null)
+            ->assertJsonPath('data.context_snapshot.weather_captured_at', null);
+    }
+
+    public function test_order_items_resolve_serving_temperature_and_force_no_ice_for_hot_drinks(): void
+    {
+        Cache::flush();
+        config([
+            'services.weather.provider' => 'openweather',
+            'services.weather.key' => 'weather-test-key',
+        ]);
+        Http::fake([
+            'api.openweathermap.org/*' => Http::response([
+                'weather' => [['main' => 'Clouds']],
+                'main' => ['temp' => 20.0],
+            ]),
+        ]);
+
+        Sanctum::actingAs(User::factory()->create());
+
+        $bothDrink = Drink::factory()->create(['temperature_type' => TemperatureType::Both]);
+        $hotDrink = Drink::factory()->create(['temperature_type' => TemperatureType::Hot]);
+
+        // 1. Both-temp drink with explicit hot + normal_ice -> forced to no_ice
+        $this->postJson('/api/orders', [
+            'items' => [[
+                'drink_id' => $bothDrink->id,
+                'quantity' => 1,
+                'serving_temperature' => 'hot',
+                'ice_level' => IceLevel::NormalIce->value,
+            ]],
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.serving_temperature', 'hot')
+            ->assertJsonPath('data.items.0.ice_level', IceLevel::NoIce->value);
+
+        // 2. Both-temp drink with explicit cold + no_ice -> stays cold + no_ice (cold != hot)
+        $this->postJson('/api/orders', [
+            'items' => [[
+                'drink_id' => $bothDrink->id,
+                'quantity' => 1,
+                'serving_temperature' => 'cold',
+                'ice_level' => IceLevel::NoIce->value,
+            ]],
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.serving_temperature', 'cold')
+            ->assertJsonPath('data.items.0.ice_level', IceLevel::NoIce->value);
+
+        // 3. Both-temp drink without serving_temperature in cold weather (20°C) -> defaults to hot + no_ice
+        $this->postJson('/api/orders', [
+            'items' => [[
+                'drink_id' => $bothDrink->id,
+                'quantity' => 1,
+                'ice_level' => IceLevel::NormalIce->value,
+            ]],
+            'lat' => 21.0285,
+            'lon' => 105.8542,
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.serving_temperature', 'hot')
+            ->assertJsonPath('data.items.0.ice_level', IceLevel::NoIce->value);
+
+        // 4. Hot-only drink always stores hot + no_ice
+        $this->postJson('/api/orders', [
+            'items' => [[
+                'drink_id' => $hotDrink->id,
+                'quantity' => 1,
+                'serving_temperature' => 'cold',
+                'ice_level' => IceLevel::NormalIce->value,
+            ]],
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.serving_temperature', 'hot')
+            ->assertJsonPath('data.items.0.ice_level', IceLevel::NoIce->value);
     }
 }

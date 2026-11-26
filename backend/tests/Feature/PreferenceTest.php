@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AllergenTag;
 use App\Enums\IceLevel;
 use App\Enums\OrderStatus;
 use App\Enums\SugarLevel;
@@ -128,5 +129,84 @@ class PreferenceTest extends TestCase
         $this->putJson('/api/preferences', ['taste_tags' => ['trái_cây']])
             ->assertOk()
             ->assertJsonPath('data.profile_text', fn ($text) => str_contains($text, 'Trà đào cam sả') && str_contains($text, '5 sao'));
+    }
+
+    public function test_avoid_allergens_are_validated_stored_and_allergy_notes_excluded_from_profile_text(): void
+    {
+        Bus::fake();
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->putJson('/api/preferences', [
+            'avoid_allergens' => ['invalid_allergen'],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['avoid_allergens.0']);
+
+        $response = $this->putJson('/api/preferences', [
+            'taste_tags' => ['fruit_tea'],
+            'avoid_allergens' => [AllergenTag::Dairy->value, AllergenTag::Nuts->value],
+            'allergy_notes' => 'Dị ứng đậu phộng nghiêm trọng',
+        ])
+            ->assertOk()
+            ->assertJsonPath('data.avoid_allergens', [AllergenTag::Dairy->value, AllergenTag::Nuts->value])
+            ->assertJsonPath('data.allergy_notes', 'Dị ứng đậu phộng nghiêm trọng');
+
+        $profileText = (string) $response->json('data.profile_text');
+        $this->assertStringNotContainsString('Dị ứng', $profileText);
+        $this->assertStringNotContainsString('đậu phộng', $profileText);
+    }
+
+    public function test_rejects_conflicting_taste_tags_and_sugar_level_combinations(): void
+    {
+        Bus::fake();
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['less_sweet'],
+            'sugar_level_default' => SugarLevel::Hundred->value,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['sugar_level_default']);
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['no_added_sugar'],
+            'sugar_level_default' => SugarLevel::Thirty->value,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['sugar_level_default']);
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['sweet'],
+            'sugar_level_default' => SugarLevel::Zero->value,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['sugar_level_default']);
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['sweet', 'less_sweet'],
+            'sugar_level_default' => SugarLevel::Fifty->value,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['taste_tags']);
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['no_milk', 'milky'],
+            'sugar_level_default' => SugarLevel::Fifty->value,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['taste_tags']);
+    }
+
+    public function test_allows_consistent_sweetness_and_sugar_and_blocks_conflicting_partial_update(): void
+    {
+        Bus::fake();
+        Sanctum::actingAs(User::factory()->create());
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['less_sweet', 'refreshing'],
+            'sugar_level_default' => SugarLevel::Thirty->value,
+        ])->assertOk();
+
+        $this->putJson('/api/preferences', [
+            'sugar_level_default' => SugarLevel::Hundred->value,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['sugar_level_default']);
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['no_added_sugar'],
+            'sugar_level_default' => SugarLevel::Zero->value,
+        ])->assertOk();
+
+        $this->putJson('/api/preferences', [
+            'taste_tags' => ['sweet'],
+            'sugar_level_default' => SugarLevel::Seventy->value,
+        ])->assertOk();
     }
 }

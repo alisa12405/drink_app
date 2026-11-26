@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'order_id',
     'drink_id',
     'quantity',
+    'serving_temperature',
     'sugar_level',
     'ice_level',
     'note',

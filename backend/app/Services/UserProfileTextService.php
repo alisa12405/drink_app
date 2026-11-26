@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Enums\IceLevel;
+use App\Enums\OrderStatus;
 use App\Jobs\UpdateUserProfileEmbeddingJob;
 use App\Models\OrderItem;
 use App\Models\Rating;
@@ -45,12 +46,10 @@ class UserProfileTextService
         };
         $parts[] = "Mặc định: {$sugarLabel}, {$iceLabel}";
 
-        if (! empty($preference->allergy_notes)) {
-            $parts[] = "Dị ứng: {$preference->allergy_notes}";
-        }
-
         $recentDrinks = OrderItem::query()
-            ->whereHas('order', fn ($query) => $query->where('user_id', $user->id))
+            ->whereHas('order', fn ($query) => $query
+                ->where('user_id', $user->id)
+                ->where('status', OrderStatus::Done->value))
             ->with('drink:id,name')
             ->latest()
             ->limit(5)

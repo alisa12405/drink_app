@@ -20,6 +20,7 @@ class PreferenceResource extends JsonResource
     {
         return [
             'taste_tags' => $this->taste_tags ?? [],
+            'avoid_allergens' => $this->avoid_allergens ?? [],
             'sugar_level_default' => ($this->sugar_level_default ?? SugarLevel::Hundred)->value,
             'ice_level_default' => ($this->ice_level_default ?? IceLevel::NormalIce)->value,
             'allergy_notes' => $this->allergy_notes,

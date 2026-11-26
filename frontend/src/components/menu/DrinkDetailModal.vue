@@ -6,12 +6,22 @@ import {
   Minus,
   Sparkles,
   Flame,
+  ShieldAlert,
   ShoppingBag,
+  BarChart3,
+  Check,
 } from 'lucide-vue-next'
+import { drinksApi } from '@/services/api'
+import { useAuthStore } from '@/stores/auth'
+import { usePreferenceStore } from '@/stores/preference'
+import { useRecommendationStore } from '@/stores/recommendation'
 import {
   SUGAR_OPTIONS,
   ICE_OPTIONS,
+  SERVING_TEMPERATURE_OPTIONS,
+  getAllergenLabel,
   getCategoryEmoji,
+  resolveDefaultDrinkOptions,
 } from '@/constants/drinkOptions'
 
 const props = defineProps({
@@ -27,40 +37,166 @@ const props = defineProps({
     type: Object,
     default: null,
   },
+  allergyConflicts: {
+    type: Array,
+    default: () => [],
+  },
 })
 
 const emit = defineEmits(['close', 'add'])
 
+const auth = useAuthStore()
+const preferenceStore = usePreferenceStore()
+const recStore = useRecommendationStore()
+
 const selectedSugar = ref('100')
+const selectedTemperature = ref('cold')
 const selectedIce = ref('normal_ice')
+const syncSummary = ref('')
 const note = ref('')
 const quantity = ref(1)
 const modalRef = ref(null)
+const relatedDrinks = ref([])
+const relatedSource = ref('')
+const isLoadingRelated = ref(false)
+const recentlyAddedId = ref(null)
+let relatedRequestSeq = 0
+let recentAddedTimer = null
 let previousOverflow = ''
 
+function applySmartDefaults(drink) {
+  const defaults = resolveDefaultDrinkOptions(
+    drink,
+    preferenceStore.preference,
+    recStore.context?.temperature,
+  )
+  selectedSugar.value = defaults.sugar_level
+  selectedTemperature.value = defaults.serving_temperature
+  selectedIce.value = defaults.ice_level
+
+  const parts = []
+  if (defaults.syncedFromPreference) {
+    parts.push(`${defaults.sugar_level}% đường`)
+  }
+  if (defaults.syncedHotFromWeather) {
+    const tempVal = Number(recStore.context?.temperature)
+    parts.push(`trời lạnh ${Number.isFinite(tempVal) ? `${tempVal.toFixed(1)}°C ` : ''}→ Dùng nóng`)
+  }
+  syncSummary.value = parts.length > 0 ? `Tự động chọn theo hồ sơ (${parts.join(' · ')})` : ''
+}
+
+function selectServingTemperature(temp) {
+  selectedTemperature.value = temp
+  if (temp === 'hot') {
+    selectedIce.value = 'no_ice'
+  } else {
+    selectedIce.value = preferenceStore.preference?.ice_level_default || 'normal_ice'
+  }
+}
+
+async function loadRelatedDrinks(drinkId) {
+  if (!drinkId) {
+    relatedDrinks.value = []
+    relatedSource.value = ''
+    return
+  }
+
+  const seq = ++relatedRequestSeq
+  isLoadingRelated.value = true
+  try {
+    const { data } = await drinksApi.related(drinkId)
+    if (seq !== relatedRequestSeq) return
+    relatedDrinks.value = data.data ?? []
+    relatedSource.value = data.meta?.source ?? ''
+  } catch {
+    if (seq === relatedRequestSeq) {
+      relatedDrinks.value = []
+      relatedSource.value = ''
+    }
+  } finally {
+    if (seq === relatedRequestSeq) {
+      isLoadingRelated.value = false
+    }
+  }
+}
+
 watch(
-  () => props.isOpen,
-  async (open) => {
+  [() => props.isOpen, () => props.drink?.id],
+  async ([open, drinkId]) => {
     if (open) {
       previousOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'
-      selectedSugar.value = '100'
-      selectedIce.value = 'normal_ice'
       note.value = ''
       quantity.value = 1
+      applySmartDefaults(props.drink)
+      if (auth.isAuthenticated && !preferenceStore.isLoaded) {
+        void preferenceStore.load().then(() => {
+          if (props.isOpen && props.drink?.id === drinkId) {
+            applySmartDefaults(props.drink)
+          }
+        })
+      }
+      void loadRelatedDrinks(drinkId)
       await nextTick()
       modalRef.value?.focus()
     } else {
       document.body.style.overflow = previousOverflow
+      relatedDrinks.value = []
+      relatedSource.value = ''
     }
   },
 )
 
 onBeforeUnmount(() => {
+  if (recentAddedTimer !== null) {
+    window.clearTimeout(recentAddedTimer)
+  }
   if (props.isOpen) {
     document.body.style.overflow = previousOverflow
   }
 })
+
+const scoreBreakdownItems = computed(() => {
+  const bd = props.recommendation?.score_breakdown
+  if (!bd || typeof bd !== 'object') return []
+
+  return [
+    { key: 'semantic', label: 'Khớp khẩu vị & ngữ nghĩa', percent: Math.round((Number(bd.semantic) || 0) * 100) },
+    { key: 'collaborative', label: 'Cộng đồng hay chọn cùng', percent: Math.round((Number(bd.collaborative) || 0) * 100) },
+    { key: 'context_popularity', label: 'Hợp thời tiết & khung giờ', percent: Math.round((Number(bd.context_popularity) || 0) * 100) },
+    { key: 'rating', label: 'Đánh giá & chất lượng món', percent: Math.round((Number(bd.rating) || 0) * 100) },
+  ]
+})
+
+const penaltyPercent = computed(() => {
+  const penalty = Number(props.recommendation?.score_breakdown?.penalty ?? 0)
+  return penalty > 0 ? Math.round(penalty * 100) : 0
+})
+
+function quickAddRelated(relatedDrink) {
+  const defaults = resolveDefaultDrinkOptions(
+    relatedDrink,
+    preferenceStore.preference,
+    recStore.context?.temperature,
+  )
+  emit('add', {
+    drink: relatedDrink,
+    options: {
+      serving_temperature: defaults.serving_temperature,
+      sugar_level: defaults.sugar_level,
+      ice_level: defaults.ice_level,
+      note: '',
+      quantity: 1,
+    },
+  })
+  recentlyAddedId.value = relatedDrink.id
+  if (recentAddedTimer !== null) {
+    window.clearTimeout(recentAddedTimer)
+  }
+  recentAddedTimer = window.setTimeout(() => {
+    recentlyAddedId.value = null
+  }, 1400)
+}
 
 function onKeydown(event) {
   if (event.key === 'Escape') {
@@ -101,8 +237,9 @@ function onAddToCart() {
   emit('add', {
     drink: props.drink,
     options: {
+      serving_temperature: selectedTemperature.value,
       sugar_level: selectedSugar.value,
-      ice_level: selectedIce.value,
+      ice_level: selectedTemperature.value === 'hot' ? 'no_ice' : selectedIce.value,
       note: note.value.trim(),
       quantity: quantity.value,
     },
@@ -201,6 +338,39 @@ function onAddToCart() {
               <p class="text-sm text-foreground font-medium leading-relaxed pl-8">
                 {{ recommendation.explanation }}
               </p>
+
+              <!-- Hybrid Multi-Signal Score Breakdown (Visible to Customer & Admin) -->
+              <div
+                v-if="scoreBreakdownItems.length > 0"
+                class="mt-3.5 pt-3 border-t border-amber-400/30 pl-0 sm:pl-8"
+              >
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <span class="inline-flex items-center gap-1.5 text-[11px] font-bold text-foreground">
+                    <BarChart3 :size="13" class="text-primary" />
+                    Vì sao gợi ý món này?
+                  </span>
+                  <span class="text-[11px] font-extrabold text-primary">
+                    Tổng hợp {{ Math.round((Number(recommendation.score) || 0) * 100) }}%
+                  </span>
+                </div>
+                <div class="space-y-1.5">
+                  <div v-for="signal in scoreBreakdownItems" :key="signal.key" class="flex items-center gap-2.5">
+                    <span class="text-[11px] text-muted-foreground w-40 shrink-0">{{ signal.label }}</span>
+                    <div class="flex-1 h-1.5 rounded-full bg-amber-950/10 overflow-hidden">
+                      <div
+                        class="h-full rounded-full bg-gradient-to-r from-amber-500 to-primary transition-all duration-300"
+                        :style="{ width: `${Math.min(100, Math.max(0, signal.percent))}%` }"
+                      />
+                    </div>
+                    <span class="text-[11px] font-bold text-foreground w-9 text-right shrink-0">
+                      {{ signal.percent }}%
+                    </span>
+                  </div>
+                </div>
+                <p v-if="penaltyPercent > 0" class="text-[10px] text-amber-800 mt-1.5">
+                  * Đã điều chỉnh giảm {{ penaltyPercent }}% điểm do lịch sử đặt gần đây hoặc đánh giá thấp.
+                </p>
+              </div>
             </div>
 
             <!-- Title & Basic Info -->
@@ -223,13 +393,48 @@ function onAddToCart() {
               </div>
             </div>
 
+            <!-- Personal Allergy Conflict Warning -->
+            <div
+              v-if="allergyConflicts.length > 0"
+              class="mb-4 rounded-2xl bg-rose-50 border border-rose-200 p-3.5 flex items-start gap-2.5"
+              role="alert"
+            >
+              <ShieldAlert :size="18" class="text-rose-600 shrink-0 mt-0.5" />
+              <div class="text-xs text-rose-800 leading-relaxed">
+                <p class="font-bold">Lưu ý dị ứng theo hồ sơ của bạn</p>
+                <p class="mt-0.5">
+                  Món này có thành phần trùng với mục cần tránh: <strong>{{ allergyConflicts.join(', ') }}</strong>.
+                </p>
+              </div>
+            </div>
+
             <!-- Full Description (Unclipped) -->
             <p class="text-sm text-muted-foreground leading-relaxed mt-2 pb-4 border-b border-border/80">
               {{ drink.description || 'Thức uống tươi ngon, được pha chế tỉ mỉ từ những nguyên liệu chọn lọc mang đến trải nghiệm hương vị trọn vẹn nhất.' }}
             </p>
 
+            <!-- General Allergen Tags -->
+            <div v-if="drink.allergens?.length" class="mt-3 flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-semibold text-muted-foreground mr-1">Thành phần lưu ý:</span>
+              <span
+                v-for="allergen in drink.allergens"
+                :key="allergen"
+                class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-amber-50 text-amber-800 border border-amber-200/80"
+              >
+                {{ getAllergenLabel(allergen, { short: true }) }}
+              </span>
+            </div>
+
             <!-- Customization Options -->
             <div class="mt-5 space-y-4">
+              <p
+                v-if="syncSummary"
+                class="inline-flex items-center gap-1.5 rounded-full bg-secondary px-3 py-1 text-[11px] font-semibold text-primary border border-primary/15"
+              >
+                <Sparkles :size="12" />
+                {{ syncSummary }}
+              </p>
+
               <!-- Sugar Level -->
               <div>
                 <label class="block text-xs font-bold uppercase tracking-wider text-foreground mb-2">
@@ -253,8 +458,39 @@ function onAddToCart() {
                 </div>
               </div>
 
-              <!-- Ice Level -->
-              <div>
+              <!-- Serving Temperature (Explicit Hot vs Cold) -->
+              <div v-if="drink.temperature_type === 'both'">
+                <label class="block text-xs font-bold uppercase tracking-wider text-foreground mb-2">
+                  Nhiệt độ phục vụ
+                </label>
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    v-for="opt in SERVING_TEMPERATURE_OPTIONS"
+                    :key="opt.value"
+                    type="button"
+                    class="py-2.5 px-3 text-center rounded-xl text-xs font-semibold border transition-all duration-150 cursor-pointer flex items-center justify-center gap-1.5"
+                    :class="
+                      selectedTemperature === opt.value
+                        ? 'bg-primary text-primary-foreground border-primary shadow-xs scale-102 font-bold'
+                        : 'bg-background text-muted-foreground hover:bg-secondary hover:text-primary border-border'
+                    "
+                    @click="selectServingTemperature(opt.value)"
+                  >
+                    <span>{{ opt.icon }}</span>
+                    <span>{{ opt.label }}</span>
+                  </button>
+                </div>
+              </div>
+              <div
+                v-else-if="drink.temperature_type === 'hot'"
+                class="rounded-xl bg-amber-50 border border-amber-200/80 px-3.5 py-2.5 text-xs font-semibold text-amber-900 flex items-center gap-2"
+              >
+                <span>🔥</span>
+                <span>Món phục vụ nóng (không dùng đá)</span>
+              </div>
+
+              <!-- Ice Level (Only shown when serving cold) -->
+              <div v-if="selectedTemperature === 'cold'">
                 <label class="block text-xs font-bold uppercase tracking-wider text-foreground mb-2">
                   Lượng đá
                 </label>
@@ -275,6 +511,12 @@ function onAddToCart() {
                   </button>
                 </div>
               </div>
+              <p
+                v-else-if="drink.temperature_type === 'both'"
+                class="text-xs text-muted-foreground bg-muted/50 rounded-xl px-3.5 py-2 border border-border/60"
+              >
+                🔥 Đang chọn <strong>Dùng nóng</strong> — không thêm đá. Chọn &ldquo;Dùng lạnh / đá&rdquo; nếu bạn muốn tuỳ chỉnh lượng đá (kể cả Không đá).
+              </p>
 
               <!-- Special Note -->
               <div>
@@ -288,6 +530,64 @@ function onAddToCart() {
                   placeholder="Ví dụ: Ít ngọt, dùng ống hút to, uống liền..."
                   class="w-full h-10 px-3.5 rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground/60 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
                 />
+              </div>
+
+              <!-- Related Drinks (Collaborative Filtering / Semantic Fallback) -->
+              <div v-if="isLoadingRelated || relatedDrinks.length > 0" class="pt-4 border-t border-border/80">
+                <div class="flex items-center justify-between gap-2 mb-2.5">
+                  <h3 class="text-xs font-bold uppercase tracking-wider text-foreground">
+                    Có thể bạn sẽ thích kèm
+                  </h3>
+                  <span
+                    v-if="relatedSource === 'collaborative'"
+                    class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-secondary text-primary"
+                  >
+                    Thường đặt cùng
+                  </span>
+                </div>
+
+                <div v-if="isLoadingRelated" class="grid grid-cols-2 gap-2">
+                  <div v-for="n in 2" :key="n" class="h-16 rounded-xl bg-muted/50 animate-pulse" />
+                </div>
+
+                <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div
+                    v-for="rel in relatedDrinks"
+                    :key="rel.id"
+                    class="flex items-center gap-2.5 rounded-xl border border-border/80 bg-background p-2.5"
+                  >
+                    <div class="w-10 h-10 rounded-lg bg-secondary overflow-hidden shrink-0 flex items-center justify-center">
+                      <img
+                        v-if="rel.image_url"
+                        :src="rel.image_url"
+                        :alt="rel.name"
+                        class="w-full h-full object-contain p-0.5"
+                        loading="lazy"
+                      />
+                      <span v-else class="text-lg">{{ getCategoryEmoji(rel.category) }}</span>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <p class="text-xs font-semibold text-foreground truncate">{{ rel.name }}</p>
+                      <p class="text-[11px] font-bold text-primary">
+                        {{ Number(rel.price).toLocaleString('vi-VN') }}đ
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      class="shrink-0 h-7 px-2.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
+                      :class="
+                        recentlyAddedId === rel.id
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-secondary text-primary hover:bg-primary hover:text-primary-foreground'
+                      "
+                      @click="quickAddRelated(rel)"
+                    >
+                      <Check v-if="recentlyAddedId === rel.id" :size="12" />
+                      <Plus v-else :size="12" />
+                      <span>{{ recentlyAddedId === rel.id ? 'Đã thêm' : 'Thêm' }}</span>
+                    </button>
+                  </div>
+                </div>
               </div>
             </div>
           </div>

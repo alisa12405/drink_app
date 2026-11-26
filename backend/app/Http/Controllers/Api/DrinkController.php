@@ -9,6 +9,7 @@ use App\Http\Requests\Drink\UploadDrinkImageRequest;
 use App\Http\Resources\DrinkResource;
 use App\Jobs\UpdateDrinkEmbeddingJob;
 use App\Models\Drink;
+use App\Services\Recommendation\CollaborativeSignalService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -39,6 +40,19 @@ class DrinkController extends Controller
         return new DrinkResource($drink);
     }
 
+    public function related(Drink $drink, CollaborativeSignalService $collaborativeService): AnonymousResourceCollection
+    {
+        abort_unless($drink->is_available, 404);
+
+        $result = $collaborativeService->relatedDrinks($drink);
+
+        return DrinkResource::collection($result['drinks'])->additional([
+            'meta' => [
+                'source' => $result['source'],
+            ],
+        ]);
+    }
+
     public function adminIndex(Request $request): AnonymousResourceCollection
     {
         $drinks = Drink::query()
@@ -49,7 +63,62 @@ class DrinkController extends Controller
             ->orderBy('name')
             ->get();
 
-        return DrinkResource::collection($drinks);
+        $allDrinks = Drink::query()->get(['id', 'description_embedding']);
+        $total = $allDrinks->count();
+        $embedded = $allDrinks
+            ->filter(static fn (Drink $drink): bool => is_array($drink->description_embedding) && $drink->description_embedding !== [])
+            ->count();
+
+        return DrinkResource::collection($drinks)->additional([
+            'meta' => [
+                'embedding_stats' => [
+                    'total' => $total,
+                    'embedded' => $embedded,
+                    'missing' => $total - $embedded,
+                ],
+            ],
+        ]);
+    }
+
+    public function backfillEmbeddings(Request $request): JsonResponse
+    {
+        $apiKey = trim((string) config('services.openai.key', ''));
+        if ($apiKey === '') {
+            return response()->json([
+                'message' => 'Chưa cấu hình OPENAI_API_KEY nên chưa thể chạy backfill vector AI.',
+            ], 422);
+        }
+
+        $force = $request->boolean('force');
+        $drinks = Drink::query()->orderBy('id')->get();
+        $total = $drinks->count();
+        $embedded = $drinks
+            ->filter(static fn (Drink $drink): bool => is_array($drink->description_embedding) && $drink->description_embedding !== [])
+            ->count();
+        $missing = $total - $embedded;
+
+        $targets = $force
+            ? $drinks
+            : $drinks->filter(static fn (Drink $drink): bool => ! is_array($drink->description_embedding) || $drink->description_embedding === []);
+
+        foreach ($targets as $drink) {
+            UpdateDrinkEmbeddingJob::dispatch($drink);
+        }
+
+        $dispatched = $targets->count();
+
+        return response()->json([
+            'message' => $dispatched > 0
+                ? "Đã đưa {$dispatched} món vào hàng đợi tạo vector AI."
+                : 'Tất cả món đã có vector AI, không cần backfill thêm.',
+            'data' => [
+                'total' => $total,
+                'embedded' => $embedded,
+                'missing' => $missing,
+                'dispatched' => $dispatched,
+                'force' => $force,
+            ],
+        ], $dispatched > 0 ? 202 : 200);
     }
 
     public function adminShow(Drink $drink): DrinkResource

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
 import {
+  BarChart3,
   Clock3,
   CloudSun,
   LoaderCircle,
@@ -10,6 +11,7 @@ import {
   MapPin,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   UserRoundCog,
   X,
@@ -17,6 +19,7 @@ import {
 import { preferencesApi } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
+import { usePreferenceStore } from '@/stores/preference'
 import { useRecommendationStore } from '@/stores/recommendation'
 import { getCategoryEmoji } from '@/constants/drinkOptions'
 import DrinkDetailModal from '@/components/menu/DrinkDetailModal.vue'
@@ -24,6 +27,7 @@ import DrinkDetailModal from '@/components/menu/DrinkDetailModal.vue'
 const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
+const preferenceStore = usePreferenceStore()
 const recStore = useRecommendationStore()
 
 const {
@@ -84,27 +88,49 @@ const weatherLabel = computed(() => {
     : label
 })
 
+const locationLabel = computed(() => {
+  if (!context.value?.location_used) return 'Chưa chia sẻ vị trí'
+  if (context.value?.location_name) return context.value.location_name
+  return 'Chưa xác định địa điểm'
+})
+
 const strategyLabel = computed(() =>
   meta.value?.fallback ? 'Gợi ý dự phòng' : 'Gợi ý cá nhân hóa',
 )
 
+const userTierLabel = computed(() => {
+  const tier = meta.value?.user_tier
+  if (tier === 'active') return 'Cá nhân hóa nâng cao'
+  if (tier === 'warm') return 'Gợi ý lai theo gu & ngữ cảnh'
+  if (tier === 'cold') return 'Phổ biến theo thời tiết & khung giờ'
+  return ''
+})
+
 function briefSuggestion(recommendationContext) {
   const hour = Number(recommendationContext?.hour)
-  const temperature = recommendationContext?.temperature
-  const isHot = temperature !== null && temperature !== undefined && Number(temperature) >= 28
-  const isCold = temperature !== null && temperature !== undefined && Number(temperature) <= 20
+  const rawTemp = recommendationContext?.temperature
+  const hasTemp = rawTemp !== null && rawTemp !== undefined && Number.isFinite(Number(rawTemp))
+  const temp = hasTemp ? Number(rawTemp) : null
+  const isHot = temp !== null && temp >= 28
+  const isVeryCold = temp !== null && temp <= 18
+  const isCold = temp !== null && temp <= 22
 
+  if (isVeryCold) {
+    return 'Trời đang khá rét, ghé quán làm một ly đồ uống nóng hổi cho ấm bụng hoặc chọn không đá nhé bạn.'
+  }
+  if (isCold) {
+    return 'Trời nay đang khá lạnh, bạn thử một món nóng cho ấm người hoặc gọi món yêu thích ít đá cho êm họng nhé.'
+  }
   if (Number.isFinite(hour) && hour >= 18) {
     return isHot
-      ? 'Buổi tối trời nóng, hãy thử nước trái cây mát và ít caffeine để dễ thư giãn.'
-      : 'Buổi tối, hãy thử một món nhẹ, ít caffeine để dễ thư giãn.'
+      ? 'Buổi tối trời vẫn còn nóng, hãy thử nước trái cây mát nhẹ và ít caffeine để dễ thư giãn nhé.'
+      : 'Buổi tối rồi, bạn thử một món nhẹ nhàng, ít caffeine để thư giãn thoải mái hơn nhé.'
   }
-  if (isHot) return 'Trời nóng, hãy thử trà trái cây hoặc một món mát lạnh.'
-  if (isCold) return 'Trời se lạnh, hãy thử một món nóng để dễ thưởng thức hơn.'
+  if (isHot) return 'Trời đang khá nóng, làm một ly trà trái cây hay nước ép mát lạnh sẽ giải nhiệt ngay đó bạn.'
   if (Number.isFinite(hour) && hour < 10) {
-    return 'Buổi sáng, hãy thử cà phê hoặc một món thanh nhẹ để bắt đầu ngày mới.'
+    return 'Chào buổi sáng! Bạn thử một ly cà phê thơm đậm hoặc món thanh nhẹ để bắt đầu ngày mới thật tỉnh táo nhé.'
   }
-  return 'Hãy thử một món hợp khẩu vị và thời điểm hiện tại của bạn.'
+  return 'Chào bạn! Nhắn quán xem gợi ý riêng theo khẩu vị và thời tiết ngay hôm nay nhé.'
 }
 
 const contextSuggestion = computed(() => briefSuggestion(context.value))
@@ -114,6 +140,7 @@ function hasDeclaredPreferences(preference) {
     preference?.updated_at ||
       preference?.profile_text ||
       preference?.allergy_notes ||
+      (Array.isArray(preference?.avoid_allergens) && preference.avoid_allergens.length > 0) ||
       (Array.isArray(preference?.taste_tags) && preference.taste_tags.length > 0),
   )
 }
@@ -127,6 +154,7 @@ async function onRecommendationClick() {
   errorMessage.value = ''
   try {
     const { data } = await preferencesApi.show()
+    preferenceStore.setPreference(data.data)
     if (!hasDeclaredPreferences(data.data)) {
       showPreferenceModal.value = true
       return
@@ -194,8 +222,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 shrink-0">
-        <div class="rounded-2xl border border-border/80 bg-card/90 backdrop-blur-xs px-4 py-2.5 flex items-center gap-3 min-w-44 shadow-2xs">
+      <div class="flex flex-wrap items-stretch gap-2.5 shrink-0">
+        <div class="rounded-2xl border border-border/80 bg-card/90 backdrop-blur-xs px-4 py-2.5 flex items-center gap-3 min-w-36 shadow-2xs">
           <div class="w-8 h-8 rounded-xl bg-secondary flex items-center justify-center text-primary shrink-0">
             <Clock3 :size="16" />
           </div>
@@ -204,7 +232,7 @@ onBeforeUnmount(() => {
             <p class="text-sm font-bold text-foreground">{{ displayedTime }}</p>
           </div>
         </div>
-        <div class="rounded-2xl border border-border/80 bg-card/90 backdrop-blur-xs px-4 py-2.5 flex items-center gap-3 min-w-48 shadow-2xs">
+        <div class="rounded-2xl border border-border/80 bg-card/90 backdrop-blur-xs px-4 py-2.5 flex items-center gap-3 min-w-44 shadow-2xs">
           <div class="w-8 h-8 rounded-xl bg-secondary flex items-center justify-center text-primary shrink-0">
             <CloudSun :size="17" />
           </div>
@@ -212,6 +240,20 @@ onBeforeUnmount(() => {
             <p class="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">Thời tiết</p>
             <p class="text-sm font-bold text-foreground truncate">
               {{ isContextLoading ? 'Đang cập nhật…' : weatherLabel }}
+            </p>
+          </div>
+        </div>
+        <div
+          class="rounded-2xl border border-border/80 bg-card/90 backdrop-blur-xs px-4 py-2.5 flex items-center gap-3 min-w-48 max-w-full sm:max-w-72 shadow-2xs"
+          :title="locationLabel"
+        >
+          <div class="w-8 h-8 rounded-xl bg-secondary flex items-center justify-center text-primary shrink-0">
+            <MapPin :size="16" />
+          </div>
+          <div class="min-w-0">
+            <p class="text-[10px] uppercase tracking-wider font-semibold text-muted-foreground">Vị trí</p>
+            <p class="text-sm font-bold text-foreground truncate">
+              {{ isContextLoading || isLocating ? 'Đang cập nhật…' : locationLabel }}
             </p>
           </div>
         </div>
@@ -297,14 +339,28 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else-if="recommendations.length > 0">
-      <div class="mt-5 rounded-2xl border border-primary/20 bg-card p-4 shadow-2xs">
-        <div class="flex items-center gap-2 mb-1.5">
+      <div class="mt-5 rounded-2xl border border-primary/20 bg-card p-4 sm:p-5 shadow-2xs">
+        <div class="flex items-center gap-2 flex-wrap mb-2">
           <span class="text-[10px] font-bold rounded-full bg-secondary border border-accent px-2.5 py-0.5 text-primary">
             {{ strategyLabel }}
           </span>
-          <span class="text-xs text-muted-foreground font-medium">Lý do gợi ý</span>
+          <span
+            v-if="userTierLabel"
+            class="inline-flex items-center gap-1 text-[10px] font-semibold rounded-full bg-amber-50 border border-amber-200 px-2.5 py-0.5 text-amber-800"
+          >
+            <BarChart3 :size="11" />
+            {{ userTierLabel }}
+          </span>
+          <span
+            v-if="meta?.filter_summary?.removed_by_allergy > 0"
+            class="inline-flex items-center gap-1 text-[10px] font-semibold rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-emerald-700"
+          >
+            <ShieldCheck :size="12" />
+            Đã tự động loại trừ {{ meta.filter_summary.removed_by_allergy }} món theo lưu ý dị ứng của bạn
+          </span>
+          <span class="text-xs text-muted-foreground font-semibold">Gợi ý từ nhân viên quán</span>
         </div>
-        <p class="text-xs sm:text-sm leading-relaxed text-foreground font-medium">{{ meta?.reason_summary }}</p>
+        <p class="text-xs sm:text-sm leading-relaxed text-foreground">{{ meta?.reason_summary }}</p>
       </div>
 
       <!-- Top 5 Recommendations Grid -->
@@ -361,9 +417,22 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <p class="text-xs text-muted-foreground leading-relaxed flex-1 line-clamp-2">
+          <p class="text-xs text-muted-foreground leading-relaxed flex-1 line-clamp-4">
             {{ item.explanation }}
           </p>
+
+          <div
+            v-if="item.score_breakdown"
+            class="flex items-center justify-between gap-2 text-[11px] font-semibold text-primary/85 pt-1 border-t border-border/50"
+          >
+            <span class="inline-flex items-center gap-1">
+              <BarChart3 :size="12" />
+              Phù hợp {{ Math.round((Number(item.score) || 0) * 100) }}%
+            </span>
+            <span class="text-[10px] text-muted-foreground group-hover:text-primary transition-colors">
+              Xem phân tích →
+            </span>
+          </div>
 
           <button
             type="button"
@@ -376,6 +445,22 @@ onBeforeUnmount(() => {
         </article>
       </div>
     </template>
+
+    <div
+      v-else-if="hasRequested && meta?.strategy === 'allergy_filtered_empty'"
+      class="mt-4 rounded-2xl border border-amber-300/70 bg-amber-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+    >
+      <p class="text-xs text-amber-900 leading-relaxed">
+        {{ meta?.reason_summary }}
+      </p>
+      <button
+        type="button"
+        class="shrink-0 h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary-hover transition-colors cursor-pointer"
+        @click="goToPreferences"
+      >
+        Điều chỉnh dị ứng
+      </button>
+    </div>
 
     <p v-else-if="hasRequested" class="text-xs text-muted-foreground mt-4">
       Chưa có món phù hợp để gợi ý. Bạn vẫn có thể chọn từ menu bên dưới.

@@ -41,6 +41,7 @@ export const authApi = {
 export const drinksApi = {
   list: (params) => apiClient.get('/drinks', { params }),
   show: (id) => apiClient.get(`/drinks/${id}`),
+  related: (id) => apiClient.get(`/drinks/${id}/related`),
 }
 
 export const recommendationsApi = {
@@ -67,6 +68,7 @@ export const adminDrinksApi = {
     })
   },
   remove: (id) => apiClient.delete(`/admin/drinks/${id}`),
+  backfillEmbeddings: (payload = {}) => apiClient.post('/admin/drinks/backfill-embeddings', payload),
 }
 
 export const preferencesApi = {

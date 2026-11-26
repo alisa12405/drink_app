@@ -1,9 +1,9 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
-import { ImagePlus, Pencil, Search, Trash2 } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { ImagePlus, LoaderCircle, Pencil, Search, Sparkles, Trash2 } from 'lucide-vue-next'
 import { useMenuStore } from '@/stores/menu'
 import { adminDrinksApi } from '@/services/api'
-import { TEMPERATURE_OPTIONS, getCategoryEmoji } from '@/constants/drinkOptions'
+import { ALLERGEN_OPTIONS, TEMPERATURE_OPTIONS, getAllergenLabel, getCategoryEmoji } from '@/constants/drinkOptions'
 import AppNavbar from '@/components/layout/AppNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import SectionHeader from '@/components/ui/SectionHeader.vue'
@@ -17,6 +17,13 @@ const drinks = ref([])
 const isLoading = ref(true)
 const listError = ref('')
 const categoryFilter = ref('')
+
+const embeddingStats = ref({ total: 0, embedded: 0, missing: 0 })
+const isBackfilling = ref(false)
+const isPollingEmbeddings = ref(false)
+const backfillMessage = ref('')
+const backfillError = ref('')
+let backfillPollTimer = null
 
 const deletingId = ref(null)
 const togglingId = ref(null)
@@ -39,6 +46,7 @@ function emptyForm() {
     calories: '',
     temperature_type: 'cold',
     tagsInput: '',
+    allergens: [],
     image_url: '',
     is_available: true,
   }
@@ -47,22 +55,99 @@ function emptyForm() {
 const form = reactive(emptyForm())
 const isEditing = computed(() => form.id !== null)
 
-async function loadDrinks() {
-  isLoading.value = true
-  listError.value = ''
+function stopBackfillPolling() {
+  if (backfillPollTimer !== null) {
+    window.clearInterval(backfillPollTimer)
+    backfillPollTimer = null
+  }
+  isPollingEmbeddings.value = false
+}
+
+async function loadDrinks({ silent = false } = {}) {
+  if (!silent) {
+    isLoading.value = true
+    listError.value = ''
+  }
   try {
     const { data } = await adminDrinksApi.list(
       categoryFilter.value ? { category: categoryFilter.value } : undefined,
     )
     drinks.value = data.data ?? []
+    if (data.meta?.embedding_stats) {
+      embeddingStats.value = data.meta.embedding_stats
+    } else {
+      const total = drinks.value.length
+      const embedded = drinks.value.filter((item) => item.has_embedding).length
+      embeddingStats.value = { total, embedded, missing: total - embedded }
+    }
   } catch {
-    listError.value = 'Không tải được danh sách món.'
+    if (!silent) {
+      listError.value = 'Không tải được danh sách món.'
+    }
   } finally {
-    isLoading.value = false
+    if (!silent) {
+      isLoading.value = false
+    }
+  }
+}
+
+function startBackfillPolling() {
+  stopBackfillPolling()
+  isPollingEmbeddings.value = true
+  let attempts = 0
+
+  backfillPollTimer = window.setInterval(async () => {
+    attempts += 1
+    await loadDrinks({ silent: true })
+
+    if (embeddingStats.value.missing === 0) {
+      backfillMessage.value = `Đã đồng bộ xong vector AI cho ${embeddingStats.value.embedded}/${embeddingStats.value.total} món.`
+      stopBackfillPolling()
+    } else if (attempts >= 15) {
+      backfillMessage.value = `Đang xử lý nền (${embeddingStats.value.embedded}/${embeddingStats.value.total} món đã có vector AI). Bạn có thể tải lại sau vài giây.`
+      stopBackfillPolling()
+    }
+  }, 2000)
+}
+
+async function runBackfillEmbeddings() {
+  const force = embeddingStats.value.missing === 0
+  if (
+    force &&
+    !window.confirm(
+      `Tất cả ${embeddingStats.value.total} món đã có vector AI. Bạn có chắc muốn tạo lại toàn bộ vector không?`,
+    )
+  ) {
+    return
+  }
+
+  isBackfilling.value = true
+  backfillError.value = ''
+  backfillMessage.value = ''
+
+  try {
+    const { data } = await adminDrinksApi.backfillEmbeddings({ force })
+    if (data.data) {
+      embeddingStats.value = {
+        total: data.data.total,
+        embedded: data.data.embedded,
+        missing: data.data.missing,
+      }
+    }
+    backfillMessage.value = data.message || 'Đã gửi yêu cầu backfill vector AI.'
+    if ((data.data?.dispatched ?? 0) > 0) {
+      startBackfillPolling()
+    }
+  } catch (error) {
+    backfillError.value =
+      error.response?.data?.message || 'Không thể chạy backfill vector AI. Vui lòng thử lại.'
+  } finally {
+    isBackfilling.value = false
   }
 }
 
 onMounted(loadDrinks)
+onBeforeUnmount(stopBackfillPolling)
 
 function resetForm() {
   if (imagePreview.value.startsWith('blob:')) URL.revokeObjectURL(imagePreview.value)
@@ -84,6 +169,7 @@ function editDrink(drink) {
   form.calories = drink.calories ?? ''
   form.temperature_type = drink.temperature_type
   form.tagsInput = (drink.tags ?? []).join(', ')
+  form.allergens = [...(drink.allergens ?? [])]
   form.image_url = drink.image_url ?? ''
   form.is_available = drink.is_available
   imageFile.value = null
@@ -113,6 +199,7 @@ function buildPayload() {
       .split(',')
       .map((tag) => tag.trim())
       .filter(Boolean),
+    allergens: [...form.allergens],
     image_url: form.image_url || null,
     is_available: form.is_available,
   }
@@ -188,6 +275,14 @@ function temperatureLabel(value) {
   return TEMPERATURE_OPTIONS.find((opt) => opt.value === value)?.label ?? value
 }
 
+function toggleFormAllergen(value) {
+  if (form.allergens.includes(value)) {
+    form.allergens = form.allergens.filter((item) => item !== value)
+  } else {
+    form.allergens = [...form.allergens, value]
+  }
+}
+
 </script>
 
 <template>
@@ -203,8 +298,43 @@ function temperatureLabel(value) {
       <div class="grid grid-cols-1 lg:grid-cols-[1.3fr_1fr] gap-6">
         <BaseCard padding="lg" class="flex flex-col gap-4 min-w-0">
           <div class="flex items-center justify-between gap-3 flex-wrap">
-            <h2 class="font-heading font-bold text-foreground">Danh sách món ({{ drinks.length }})</h2>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2.5 flex-wrap">
+              <h2 class="font-heading font-bold text-foreground">Danh sách món ({{ drinks.length }})</h2>
+              <span
+                v-if="embeddingStats.total > 0"
+                class="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border"
+                :class="
+                  embeddingStats.missing > 0
+                    ? 'bg-amber-50 border-amber-200 text-amber-800'
+                    : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                "
+              >
+                <Sparkles :size="12" />
+                Vector AI: {{ embeddingStats.embedded }}/{{ embeddingStats.total }}
+              </span>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <BaseButton
+                type="button"
+                :full-width="false"
+                :variant="embeddingStats.missing > 0 ? 'primary' : 'secondary'"
+                :disabled="isBackfilling || isPollingEmbeddings || embeddingStats.total === 0"
+                @click="runBackfillEmbeddings"
+              >
+                <LoaderCircle v-if="isBackfilling || isPollingEmbeddings" :size="15" class="animate-spin" />
+                <Sparkles v-else :size="15" />
+                <span>
+                  {{
+                    isBackfilling
+                      ? 'Đang gửi…'
+                      : isPollingEmbeddings
+                        ? `Đang đồng bộ (${embeddingStats.embedded}/${embeddingStats.total})…`
+                        : embeddingStats.missing > 0
+                          ? `Backfill vector AI (${embeddingStats.missing})`
+                          : 'Tạo lại vector AI'
+                  }}
+                </span>
+              </BaseButton>
               <div class="relative">
                 <Search :size="15" class="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
@@ -218,6 +348,21 @@ function temperatureLabel(value) {
               <BaseButton :full-width="false" variant="secondary" @click="loadDrinks">Lọc</BaseButton>
             </div>
           </div>
+
+          <p
+            v-if="backfillError"
+            class="text-xs sm:text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5"
+            role="alert"
+          >
+            {{ backfillError }}
+          </p>
+          <p
+            v-else-if="backfillMessage"
+            class="text-xs sm:text-sm text-success bg-success-bg rounded-xl px-3.5 py-2.5"
+            role="status"
+          >
+            {{ backfillMessage }}
+          </p>
 
           <p v-if="isLoading" class="text-sm text-muted-foreground">Đang tải…</p>
           <p v-else-if="listError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
@@ -247,14 +392,31 @@ function temperatureLabel(value) {
                     <p v-if="drink.tags?.length" class="text-xs text-secondary-foreground">
                       {{ drink.tags.join(', ') }}
                     </p>
+                    <div v-if="drink.allergens?.length" class="flex flex-wrap gap-1 mt-0.5">
+                      <span
+                        v-for="allergen in drink.allergens"
+                        :key="allergen"
+                        class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80"
+                      >
+                        {{ getAllergenLabel(allergen, { short: true }) }}
+                      </span>
+                    </div>
                   </div>
                 </div>
-                <span
-                  class="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
-                  :class="drink.is_available ? 'bg-success-bg text-success' : 'bg-destructive-bg text-destructive'"
-                >
-                  {{ drink.is_available ? 'Đang bán' : 'Ngừng bán' }}
-                </span>
+                <div class="flex flex-col items-end gap-1.5 shrink-0">
+                  <span
+                    class="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
+                    :class="drink.is_available ? 'bg-success-bg text-success' : 'bg-destructive-bg text-destructive'"
+                  >
+                    {{ drink.is_available ? 'Đang bán' : 'Ngừng bán' }}
+                  </span>
+                  <span
+                    v-if="!drink.has_embedding"
+                    class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 whitespace-nowrap"
+                  >
+                    Chưa có vector AI
+                  </span>
+                </div>
               </div>
 
               <div class="flex gap-2 flex-wrap">
@@ -327,6 +489,27 @@ function temperatureLabel(value) {
               label="Tags (cách nhau bởi dấu phẩy)"
               placeholder="vd: best_seller, ít_ngọt"
             />
+
+            <div class="flex flex-col gap-1.5">
+              <p class="text-xs font-semibold text-muted-foreground">Thành phần có thể gây dị ứng</p>
+              <div class="flex flex-wrap gap-1.5">
+                <button
+                  v-for="option in ALLERGEN_OPTIONS"
+                  :key="option.value"
+                  type="button"
+                  class="px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors cursor-pointer"
+                  :class="
+                    form.allergens.includes(option.value)
+                      ? 'bg-rose-50 border-rose-500 text-rose-700'
+                      : 'bg-card border-border text-muted-foreground hover:border-rose-300'
+                  "
+                  @click="toggleFormAllergen(option.value)"
+                >
+                  {{ option.shortLabel }}
+                </button>
+              </div>
+              <p v-if="fieldErrors.allergens?.[0]" class="text-xs text-destructive">{{ fieldErrors.allergens[0] }}</p>
+            </div>
 
             <div class="flex flex-col gap-2">
               <p class="text-xs font-semibold text-muted-foreground">Ảnh đồ uống</p>

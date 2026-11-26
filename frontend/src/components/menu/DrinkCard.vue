@@ -1,11 +1,15 @@
 <script setup>
-import { Plus, Flame } from 'lucide-vue-next'
+import { Plus, Flame, ShieldAlert } from 'lucide-vue-next'
 import { getCategoryEmoji } from '@/constants/drinkOptions'
 
 const props = defineProps({
   drink: {
     type: Object,
     required: true,
+  },
+  allergyConflicts: {
+    type: Array,
+    default: () => [],
   },
 })
 
@@ -59,6 +63,14 @@ const tempInfo = props.drink.temperature_type
         >
           <Flame :size="12" class="fill-white" />
           Bán chạy
+        </span>
+        <span
+          v-if="allergyConflicts.length > 0"
+          class="inline-flex items-center gap-1 bg-rose-50/95 text-rose-700 border border-rose-200 text-[10px] font-bold px-2.5 py-0.5 rounded-full shadow-xs backdrop-blur-xs"
+          :title="`Cảnh báo dị ứng: ${allergyConflicts.join(', ')}`"
+        >
+          <ShieldAlert :size="11" />
+          {{ allergyConflicts[0] }}<template v-if="allergyConflicts.length > 1"> +{{ allergyConflicts.length - 1 }}</template>
         </span>
       </div>
 

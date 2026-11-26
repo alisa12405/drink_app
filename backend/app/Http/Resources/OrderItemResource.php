@@ -22,6 +22,7 @@ class OrderItemResource extends JsonResource
             'drink_name' => $this->whenLoaded('drink', fn () => $this->drink->name),
             'drink_category' => $this->whenLoaded('drink', fn () => $this->drink->category),
             'quantity' => $this->quantity,
+            'serving_temperature' => $this->serving_temperature,
             'sugar_level' => $this->sugar_level->value,
             'ice_level' => $this->ice_level->value,
             'note' => $this->note,

@@ -3,9 +3,13 @@
 namespace Tests\Feature;
 
 use App\Enums\OrderStatus;
+use App\Jobs\UpdateUserProfileEmbeddingJob;
+use App\Models\Drink;
 use App\Models\Order;
+use App\Models\OrderItem;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -141,5 +145,58 @@ class AdminOrderTest extends TestCase
         $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'shipped'])
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['status']);
+    }
+
+    public function test_completing_order_syncs_implicit_user_profile_without_duplicate_jobs(): void
+    {
+        Bus::fake();
+        Sanctum::actingAs(User::factory()->admin()->create());
+
+        $customer = User::factory()->create();
+        $drink = Drink::factory()->create(['name' => 'Trà vải hoa hồng', 'price' => 49000]);
+        $cancelledDrink = Drink::factory()->create(['name' => 'Cà phê đã hủy', 'price' => 30000]);
+
+        $cancelledOrder = $this->createOrder($customer, OrderStatus::Cancelled);
+        OrderItem::query()->create([
+            'order_id' => $cancelledOrder->id,
+            'drink_id' => $cancelledDrink->id,
+            'quantity' => 1,
+            'unit_price' => 30000,
+            'subtotal' => 30000,
+        ]);
+
+        $order1 = $this->createOrder($customer, OrderStatus::Pending);
+        OrderItem::query()->create([
+            'order_id' => $order1->id,
+            'drink_id' => $drink->id,
+            'quantity' => 1,
+            'unit_price' => 49000,
+            'subtotal' => 49000,
+        ]);
+
+        // Confirmed does not sync implicit profile yet
+        $this->patchJson("/api/admin/orders/{$order1->id}/status", ['status' => 'confirmed'])->assertOk();
+        Bus::assertNotDispatched(UpdateUserProfileEmbeddingJob::class);
+
+        // Done syncs profile text with completed order and excludes cancelled drinks
+        $this->patchJson("/api/admin/orders/{$order1->id}/status", ['status' => 'done'])->assertOk();
+        Bus::assertDispatchedTimes(UpdateUserProfileEmbeddingJob::class, 1);
+
+        $preference = $customer->preference()->firstOrFail();
+        $this->assertStringContainsString('Trà vải hoa hồng', (string) $preference->profile_text);
+        $this->assertStringNotContainsString('Cà phê đã hủy', (string) $preference->profile_text);
+
+        // Completing a second order with the exact same drink keeps profile_text unchanged -> no redundant job
+        $order2 = $this->createOrder($customer, OrderStatus::Confirmed);
+        OrderItem::query()->create([
+            'order_id' => $order2->id,
+            'drink_id' => $drink->id,
+            'quantity' => 1,
+            'unit_price' => 49000,
+            'subtotal' => 49000,
+        ]);
+
+        $this->patchJson("/api/admin/orders/{$order2->id}/status", ['status' => 'done'])->assertOk();
+        Bus::assertDispatchedTimes(UpdateUserProfileEmbeddingJob::class, 1);
     }
 }

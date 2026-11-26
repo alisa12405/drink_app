@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'calories',
     'temperature_type',
     'tags',
+    'allergens',
     'image_url',
     'image_path',
     'is_available',
@@ -42,6 +43,7 @@ class Drink extends Model
             'calories' => 'integer',
             'temperature_type' => TemperatureType::class,
             'tags' => 'array',
+            'allergens' => 'array',
             'is_available' => 'boolean',
             'description_embedding' => 'array',
         ];

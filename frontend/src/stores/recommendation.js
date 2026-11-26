@@ -175,6 +175,9 @@ export const useRecommendationStore = defineStore('recommendation', () => {
       const { data } = await recommendationsApi.list(params)
       recommendations.value = data.data ?? []
       meta.value = data.meta ?? null
+      if (data.meta?.context) {
+        context.value = data.meta.context
+      }
       persist()
     } catch (error) {
       if (error.response?.status === 429) {

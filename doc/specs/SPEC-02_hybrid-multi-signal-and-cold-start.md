@@ -1,6 +1,6 @@
 # SPEC-02: Thuật toán Gợi ý Hybrid Đa tín hiệu & Xử lý Cold-Start
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE — Đã triển khai & kiểm thử (2026-11-25)`  
 > **Mức ưu tiên:** `P0 — Ăn điểm AI nhất`  
 > **Phụ thuộc:** [SPEC-01](SPEC-01_allergy-hard-filter-and-feedback-loop.md)  
 > **Giá trị khi bảo vệ đồ án:** Nâng cấp thuật toán từ Content-Based Embedding đơn thuần lên **Context-Aware Hybrid Recommender System** đa tín hiệu (Semantic + Collaborative Co-occurrence + Context Popularity + Personal Rating + Diversity), có công thức toán học tường minh và chiến lược Cold-Start rõ ràng cho báo cáo khóa luận.
@@ -155,7 +155,38 @@ Tổ chức lại thư mục `backend/app/Services/Recommendation/`:
 
 ---
 
-## 8. Câu hỏi mở cần chốt trước khi lập trình
+## 8. Quyết định đã chốt & Bằng chứng triển khai
 
-1. **Dữ liệu đơn hàng để chạy Co-occurrence:** Hiện DB production mới có ~8 đơn mẫu. Bạn có muốn viết thêm một `SyntheticInteractionSeeder` (chỉ chạy ở môi trường local/staging để tạo ~300–500 đơn hàng giả lập có quy luật thời tiết/gu rõ ràng) phục vụ demo Collaborative Filtering và chạy thực nghiệm ở SPEC-03 không?
-2. **Hiển thị `score_breakdown`:** Chỉ hiển thị cho Admin trong Inspector (SPEC-07) hay hiện thêm tooltip *"Vì sao gợi ý món này?"* dạng phần trăm cho cả Customer?
+1. **Seeder dữ liệu tương tác (`SyntheticInteractionSeeder`):** **Có** — đã triển khai `backend/database/seeders/SyntheticInteractionSeeder.php` (chạy thủ công opt-in qua `php artisan db:seed --class=SyntheticInteractionSeeder`, không tự chạy khi boot production) tạo 24 khách hàng mẫu, 360 đơn `done` và 240 ratings có quy luật thời tiết/khung giờ/đồng xuất hiện rõ ràng.
+2. **Hiển thị `score_breakdown`:** **Cho cả Customer & Admin** — API `GET /api/recommendations` trả kèm `score_breakdown` cho mọi người dùng đã đăng nhập; `DrinkDetailModal.vue` hiển thị trực quan 4 thanh tiến trình *"Vì sao gợi ý món này?"* (Khớp khẩu vị & ngữ nghĩa, Cộng đồng hay chọn cùng, Hợp thời tiết & khung giờ, Đánh giá & chất lượng món) kèm độ phù hợp tổng hợp và cảnh báo giảm điểm nếu có.
+3. **Đồng bộ ngưỡng nhiệt độ lạnh:** `temp_bucket` cấu hình tại `config/recommendation.php` với `cold_max_temp = 22.0°C` và `hot_min_temp = 28.0°C` để nhất quán hoàn toàn với SPEC-01.
+
+---
+
+## 9. Bảng minh chứng kiểm thử bằng số liệu thực tế
+
+> Đo đạc trực tiếp ngày **2026-11-25** trên bộ kiểm thử tự động (`PHPUnit 12.5.33` / `PHP 8.3.37`), môi trường thực nghiệm độc lập với `DrinkSeeder` (50 món) + `SyntheticInteractionSeeder` (360 đơn `done`, 240 ratings), và stack Docker live tại `https://drinks.hmmh.click`.
+
+### 9.1. Kết quả kiểm thử tự động & chất lượng mã nguồn
+
+| Hạng mục kiểm thử | Phạm vi bao phủ | Kết quả |
+|---|---|---|
+| `HybridScoringServiceTest` (Unit — 2 tests) | Phân loại tier `cold/warm/active`, bộ trọng số thích nghi, điểm nằm trong `[0, 1]`, thưởng rating `>=4★`, phạt `1–2★` và novelty 24h | **PASS (2/2)** |
+| `DiversityRankerTest` (Unit — 1 test) | MMR ($\lambda = 0.80$) + cap `<= 3 món/category` kéo 4 danh mục khác vào Top-10 khi 10 món cà phê có điểm cao hơn nhẹ | **PASS (1/1)** |
+| `CollaborativeSignalServiceTest` (Unit — 1 test) | Công thức $\text{sim}_{\text{item}}(i, j) = 3 / \sqrt{12} = 0.8660$, bỏ qua đơn `cancelled`, idempotent khi DB rỗng, time-decay 1 ngày > 30 ngày | **PASS (1/1)** |
+| `ContextPopularityServiceTest` (Unit — 1 test) | Bucket hóa `time_slot` × `temp_bucket` (`<= 22°C` = `cold`), `warmCache()` 16 buckets, ưu tiên món phổ biến trong bucket | **PASS (1/1)** |
+| `RecommendationTest` & `DrinkTest` (Feature — mở rộng) | Cold-start user nhận `meta.user_tier = cold` + `score_breakdown` + lưu `recommendation_logs.score_breakdown`; `recommendations:compute-signals` exit `0`; `GET /api/drinks/{id}/related` trả đúng 4 món khả dụng (collaborative & fallback) | **PASS** |
+| **Toàn bộ PHPUnit Suite** | **111 tests, 593 assertions, 0 failures, 0 skipped (`3.19s`)** | **PASS 100%** |
+| **Laravel Pint & Frontend Build** | Pint `--test` 22/22 file SPEC-02; `oxlint` (0 warnings / 0 errors) + `eslint` + `vite build` (`686ms`) | **PASS 100%** |
+
+### 9.2. Số liệu thực nghiệm định lượng (50 món thật + 360 đơn + 240 ratings)
+
+| Chỉ số đo đạc | Mục tiêu SPEC-02 | Kết quả đo thực tế | Đánh giá |
+|---|---|---|---|
+| Số cặp tương đồng lưu trong `drink_similarities` | `<= 500` cặp (Top-10/món × 50 món) | **470 cặp** (từ 360 đơn `done`) | Đạt |
+| Thời gian truy vấn CF runtime (`scoresForUser`) | `< 5 ms` | **`2.22 ms`** | Đạt (< 50% ngưỡng) |
+| Thời gian truy vấn `GET /api/drinks/{id}/related` | Nhanh, không chặn modal | **`0.60 ms`** (`source = collaborative`) | Đạt |
+| Cold-Start User (`08:00`, `19.5°C`, 0 đơn, chưa có preference) | Không sắp xếp theo ID; chọn theo Context Popularity + Rating | `user_tier = cold`; Top-3: **Latte caramel (`0.6883`)**, **Matcha latte (`0.6315`)**, **Chocolate nóng (`0.5910`)** | Đạt |
+| Active User (`08:00`, `19.5°C`, 15 đơn, 10 ratings) | Kích hoạt cả 4 tín hiệu (`sem`, `cf`, `ctx`, `rat`) | `user_tier = active`; `collaborative` đạt **`0.656 / 0.633 / 0.525`** cho Top-3 | Đạt |
+| Đa dạng danh mục trong Top-10 (MMR $\lambda = 0.80$ + cap 3) | Không dồn >3 món/category | **6 danh mục khác nhau / Top-10**, tối đa **3 món / danh mục** (cả Cold & Active) | Đạt |
+| Live Docker `GET /api/drinks/5/related` (`Americano`) | Trả 4 món liên quan hợp lý (kể cả fallback Semantic) | **`HTTP 200`**, `source = semantic`: Espresso đá, Cappuccino đá, Latte caramel, Latte hạnh nhân yến mạch | Đạt |

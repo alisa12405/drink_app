@@ -17,6 +17,7 @@ Danh mục menu đồ uống của quán — phục vụ UC-03 (xem menu), UC-08
 | `calories` | INT UNSIGNED | YES | NULL | | Số calo ước tính |
 | `temperature_type` | ENUM('hot','cold','both') | NO | `'both'` | INDEX | Loại nhiệt độ phục vụ được |
 | `tags` | JSON | YES | NULL | | Mảng string, VD `["best_seller","ít_ngọt"]` |
+| `allergens` | JSON | YES | NULL | | Mảng `AllergenTag` (`dairy`, `caffeine`, `nuts`, `soy`, `gluten`) phục vụ lọc cứng dị ứng |
 | `image_url` | VARCHAR(255) | YES | NULL | | Đường dẫn/URL ảnh món |
 | `image_path` | VARCHAR(255) | YES | NULL | | Đường dẫn file ảnh do Admin tải lên trên disk `public` |
 | `is_available` | BOOLEAN | NO | `true` | INDEX | Còn bán hay đã ẩn khỏi menu/gợi ý |

@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'user_id',
     'taste_tags',
+    'avoid_allergens',
     'sugar_level_default',
     'ice_level_default',
     'allergy_notes',
@@ -28,6 +29,7 @@ class UserPreference extends Model
     {
         return [
             'taste_tags' => 'array',
+            'avoid_allergens' => 'array',
             'sugar_level_default' => SugarLevel::class,
             'ice_level_default' => IceLevel::class,
             'profile_embedding' => 'array',

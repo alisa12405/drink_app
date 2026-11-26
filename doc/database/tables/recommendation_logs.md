@@ -13,6 +13,7 @@ Ghi log mỗi lượt gợi ý được sinh ra: ngữ cảnh lúc đó, danh s�
 | `context_snapshot` | JSON | YES | NULL | | Ngữ cảnh tại thời điểm gợi ý: `{hour, weather, temperature}` |
 | `candidate_drink_ids` | JSON | YES | NULL | | Mảng ID món sau pre-filter + cosine similarity (top 10 — bước 5 mục 2.4) |
 | `final_ranked_ids` | JSON | YES | NULL | | Mảng ID món sau khi LLM re-rank (top 5 — bước 6 mục 2.4) |
+| `score_breakdown` | JSON | YES | NULL | | Chi tiết điểm 4 tín hiệu (`semantic`, `collaborative`, `context_popularity`, `rating`) + `penalty` của Top-10 ứng viên (SPEC-02) |
 | `llm_explanation` | TEXT | YES | NULL | | Giải thích do LLM sinh ra |
 | `created_at` | TIMESTAMP | YES | NULL | INDEX | Thời điểm sinh gợi ý |
 

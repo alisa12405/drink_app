@@ -12,6 +12,10 @@ defineProps({
     type: Boolean,
     default: false,
   },
+  muted: {
+    type: Boolean,
+    default: false,
+  },
 })
 
 defineEmits(['select'])
@@ -24,7 +28,9 @@ defineEmits(['select'])
     :class="
       selected
         ? 'border-primary bg-secondary text-primary'
-        : 'border-border text-muted-foreground hover:border-accent bg-card'
+        : muted
+          ? 'border-border/70 text-muted-foreground/70 bg-muted/40 hover:border-accent hover:text-muted-foreground'
+          : 'border-border text-muted-foreground hover:border-accent bg-card'
     "
     @click="$emit('select')"
   >

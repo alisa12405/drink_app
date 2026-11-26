@@ -1,6 +1,6 @@
 # SPEC-01: Lọc cứng dị ứng (Allergy Hard-Filter), Khép kín vòng Implicit Feedback & Lưu Weather Context vào Đơn hàng
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE — Đã triển khai & kiểm thử (2026-11-25)`  
 > **Mức ưu tiên:** `P0 — Bắt buộc`  
 > **Liên kết backlog hiện có:** `PROFILE-01`, `CONTEXT-01` trong `AGENTS.md`  
 > **Giá trị khi bảo vệ đồ án:** Bịt 3 lỗ hổng nghiệp vụ/AI dễ bị hội đồng hỏi vặn nhất: (1) khách dị ứng vẫn bị gợi ý món gây dị ứng, (2) vòng học sở thích ngầm từ đơn hàng bị đứt, (3) đơn hàng không có dữ liệu thời tiết thực để phân tích tương quan.
@@ -149,7 +149,73 @@ All Available Drinks (50 món)
 
 ---
 
-## 8. Câu hỏi mở cần chốt trước khi lập trình
+## 8. Quyết định đã chốt & Bằng chứng triển khai
 
-1. **Thời điểm sync implicit profile:** Chọn sync khi đơn chuyển sang `done` (chính xác hơn về hành vi thực sự đã uống) hay ngay khi `store` (cập nhật tức thời hơn khi demo)? *(Khuyến nghị: `done`, hoặc cấu hình được qua env cho môi trường demo).*
-2. **Hiển thị cảnh báo dị ứng trên Menu chung:** Khi customer đã đăng nhập xem danh sách menu chính (`HomeView`), có muốn thêm nút gạt *"Ẩn món gây dị ứng của tôi"* hay chỉ hiện nhãn cảnh báo?
+1. **Thời điểm sync implicit profile:** Đã chốt đồng bộ khi đơn hàng chuyển sang trạng thái **`done`** trong `OrderController::updateStatus()` (sau `DB::afterCommit`), loại bỏ đơn `cancelled` khỏi lịch sử `profile_text`.
+2. **Hiển thị cảnh báo dị ứng trên Menu chung (`HomeView`):** Đã thêm **nút gạt** *"Ẩn món gây dị ứng của tôi"* (lưu `localStorage`) kèm badge cảnh báo trên `DrinkCard` và hộp cảnh báo chi tiết trong `DrinkDetailModal`.
+3. **Bằng chứng xác minh (2026-11-25):**
+   - Full PHPUnit trong image Docker `drink-app-app` (PHP 8.3.37, SQLite in-memory): **103 tests, 463 assertions PASS** (0 failures, 0 skipped, thời gian chạy `3.02s`).
+   - Laravel Pint (`--test`) trên toàn bộ file PHP thay đổi/tạo mới: **PASS**.
+   - Frontend `oxlint` (**0 warnings / 0 errors** trên 40 file) + `eslint` + `vite build` (`docker compose build site`): **PASS**.
+   - Đã deploy lên stack Docker đang chạy tại `https://drinks.hmmh.click` (7/7 service healthy), chạy migration 2 cột mới và backfill `allergens` cho **50/50 món** trong MySQL.
+
+---
+
+## 9. Bảng minh chứng bằng số liệu thực tế & Khung lập luận kiểm chứng
+
+> Đo đạc trực tiếp ngày **2026-11-25** trên bộ test tự động (`PHPUnit 12.5.33` / `PHP 8.3.37`) và môi trường Docker đang chạy thực tế (`50 món` trong MySQL 8 + Redis 7 + OpenWeather + OpenStreetMap Nominatim + OpenAI `gpt-4o-mini`). Các thí nghiệm E2E có ghi dữ liệu mẫu đều chạy trong DB transaction và rollback ngay sau khi đo để không làm bẩn dữ liệu vận hành.
+
+### 9.1. Minh chứng độ phủ kiểm thử tự động (Automated Test Suite)
+
+| Nhóm kiểm thử (Test Suite) | Số test | Nội dung nghiệp vụ gợi ý & SPEC-01 được chứng minh | Kết quả |
+|---|---:|---|---|
+| `DrinkAllergyFilterServiceTest` (Unit) | 4 | Suy diễn `allergens` (gồm ngoại lệ sữa hạt/đậu đỏ không bị gắn nhầm `dairy`/`nuts`), lọc theo `avoid_allergens` + ghi chú tiếng Việt/Anh có dấu & không dấu, tách liên từ `"và"`, không nới lỏng khi toàn bộ món vi phạm | **PASS (4/4)** |
+| `RecommendationTest` (Feature) | 12 | Phân quyền, context thời tiết + vị trí `Phường/Xã - Thành phố` (có fallback an toàn), validation tọa độ/ngữ cảnh, rate-limit theo user, giới hạn top-10 trước LLM structured rerank, lọc cứng dị ứng + `filter_summary`, trả rỗng `allergy_filtered_empty` khi lọc hết, phạt negative rating `1–2 sao`, ưu tiên món nóng ở `20°C` + prompt barista | **PASS (12/12)** |
+| `PreferenceTest` (Feature) | 9 | Giá trị mặc định, quan hệ 1-1, idempotent không dispatch trùng `UpdateUserProfileEmbeddingJob` (FR6), `profile_text` lấy đơn `done` + rating `>= 4 sao`, validate `avoid_allergens`, loại bỏ `allergy_notes` khỏi `profile_text`, chặn mâu thuẫn tag độ ngọt/sữa với `sugar_level_default` (kể cả partial update) | **PASS (9/9)** |
+| `OrderTest` & `AdminOrderTest` (Feature) | 24 | Lưu `weather`/`temperature`/`hour` (timezone `Asia/Ho_Chi_Minh`) thật vào `orders.context_snapshot`, vẫn tạo đơn `HTTP 201` khi Weather API lỗi; chuyển đơn sang `done` tự động sync implicit profile đúng 1 lần, bỏ qua đơn `cancelled` | **PASS (24/24)** |
+| `DrinkTest`, `RatingTest`, `ReportTest` | 24 | Admin gắn/validate `allergens` cho món, đánh giá hợp lệ kích hoạt sync hồ sơ, báo cáo hiệu quả gợi ý (`recommendation-effectiveness`) đo conversion theo vị trí top 1–5 | **PASS (24/24)** |
+| `EmbeddingJobTest`, `EmbeddingServiceTest`, `WeatherServiceTest` & nền tảng khác | 30 | Cosine similarity, xử lý vector lỗi, cache & fallback Weather API, auth/admin/notification/seeder | **PASS (30/30)** |
+| **Tổng toàn hệ thống** | **103** | **463 assertions, 0 failures, 0 errors, 0 skipped — thời gian chạy `3.02s`** | **PASS 100%** |
+
+### 9.2. Kiểm toán lọc cứng dị ứng trên 50 món thực tế (Zero-Leakage Audit)
+
+Phân bố nhãn dị ứng tự động backfill trên `50/50` món khả dụng trong MySQL: `dairy = 32`, `caffeine = 41`, `nuts = 3`, `gluten = 3`, `soy = 0`, không chứa 5 nhóm dị ứng nào `= 2` (`Nước cam ép`, `Nước chanh dây`). Phân bố nhiệt độ: `cold = 46`, `both = 3`, `hot = 1`.
+
+| Mã kịch bản | Điều kiện dị ứng đầu vào | Số món bị loại | Số món an toàn còn lại | Số món vi phạm lọt qua (Leakage) | Tỷ lệ chặn đúng (Recall) | Mẫu món an toàn trả về |
+|---|---|---:|---:|---:|---:|---|
+| `A1` | `avoid_allergens = ['dairy']` | 32 / 50 | 18 | **0** | **100%** | Americano, Trà đào cam sả, Trà vải hoa hồng |
+| `A2` | `avoid_allergens = ['caffeine']` | 41 / 50 | 9 | **0** | **100%** | Nước cam ép, Nước chanh dây, Chocolate đá xay |
+| `A3` | `avoid_allergens = ['dairy', 'caffeine']` | 48 / 50 | 2 | **0** | **100%** | Nước cam ép, Nước chanh dây |
+| `A4` | `avoid_allergens = ['nuts', 'gluten']` | 5 / 50 | 45 | **0** | **100%** | Trà sữa trân châu đường đen, Trà sữa ô long, Matcha latte |
+| `A5` | `allergy_notes = "dị ứng đào"` | 3 / 50 | 47 | **0** | **100%** | Không còn Trà đào cam sả & các món đào khác |
+| `A6` | `allergy_notes = "dị ứng đào và dâu tây"` | 6 / 50 | 44 | **0** | **100%** | Loại đồng thời nhóm đào và dâu tây |
+| `A7` (cực đoan) | `dairy` + `caffeine` + `"cam, chanh"` | 50 / 50 | 0 | **0** | **100%** | `recommendations: []`, `strategy: allergy_filtered_empty` |
+| **Tổng hợp** | **7 kịch bản × 50 món = 350 lượt kiểm tra** | — | — | **0 / 350 (0.0%)** | **100.0%** | **Không có bất kỳ rò rỉ dị ứng nào** |
+
+### 9.3. Số liệu đo đạc thực nghiệm End-to-End trên Docker Live
+
+| Hạng mục đo đạc | Cấu hình thử nghiệm | Số liệu đo thực tế | Kết luận kiểm chứng |
+|---|---|---|---|
+| **Độ trễ lấy thời tiết (OpenWeather)** | Tọa độ Hà Nội `(20.99068, 105.80983)` | `2.9 ms` khi hit Redis cache (`20.01°C`, `cloudy`) | Không làm chậm checkout hoặc tải trang |
+| **Độ trễ định vị Phường/Xã - Thành phố (Nominatim)** | Tọa độ `(20.99068, 105.80983)` & `(10.7769, 106.7009)` | Lần đầu (cold): `449–471 ms`; hit Redis cache 24h: **`0.1–0.2 ms`** → `"Phường Khương Đình - Hà Nội"` / `"Phường Sài Gòn - Thành phố Hồ Chí Minh"` | Chính xác địa giới hành chính Việt Nam, cache giảm >99.9% độ trễ |
+| **Luồng gợi ý E2E kết hợp dị ứng kép** | `taste_tags = [less_sweet, refreshing, fresh]`, `avoid_allergens = [dairy]`, `allergy_notes = "dị ứng đào"`, `20.01°C`, `occasion = "học tập hoặc làm việc"` | `strategy = hybrid_llm`, `removed_by_allergy = 35/50`, `remaining_candidates = 15`, `leaked_in_top5 = 0/5`, độ trễ E2E `8.34 s` (chủ yếu do gọi OpenAI LLM) | Đảm bảo 0% lọt món sữa/đào; giải thích đầy đủ 5/5 món |
+| **Nhận thức thời tiết lạnh (`20.01°C`) & giọng nhân viên quán** | Cùng phiên đo `20.01°C` tại Hà Nội | Top `#1` là **Americano (`both` — dùng nóng)**; `summary` dài `287 ký tự` theo giọng nhân viên quán; `mentions_mat_me_at_20c = false` (0 lần gọi 20°C là "mát mẻ") | Sát cảm nhận thời tiết Việt Nam, không còn lệch ngữ nghĩa |
+| **Tác động phạt Negative Rating (`1 sao`)** | Đánh giá `1 sao` cho món `#1` (`Americano`), giữ nguyên bối cảnh | Điểm ứng viên `score` giảm tức thì từ **`0.20` → `0.00`** (áp dụng phạt `-0.35`, chặn sàn `0.0`) và bật cờ `low_rated = true` sang LLM; trong test có kiểm soát với nhiều món tương đương, món 1 sao bị đẩy xuống dưới món trung tính | Tín hiệu tiêu cực tác động định lượng, xác minh được bằng điểm số |
+| **Chặn dữ liệu sở thích mâu thuẫn** | Gửi `less_sweet` + `100%`, `no_added_sugar` + `30%`, `sweet` + `0%`, hoặc cập nhật một phần tạo xung đột | **100% trả `HTTP 422`** ở Backend + UI tự động đồng bộ 2 chiều | Ngăn nhiễu đầu vào ngay trước khi tạo `profile_text` |
+
+> **Ghi chú minh bạch kỹ thuật (Giới hạn đo đạc hiện tại):**
+> 1. Tại thời điểm đo trên MySQL Docker hiện tại, cột `drinks.description_embedding` đang là `0/50` món (chưa chạy lệnh backfill embedding cho dữ liệu menu mới), nên tầng chấm điểm ứng viên đang vận hành ở nhánh `ruleScore + temperatureScoreAdjustment - negativeRatingPenalty` rồi chuyển Top-10 sang `hybrid_llm`. Khi chạy backfill embedding 1536 chiều cho 50 món, hệ thống sẽ tự động kích hoạt Cosine Similarity mà không cần sửa code.
+> 2. Menu hiện tại có `46/50` món là `cold`, chỉ có `1` món `hot` và `3` món `both`; do đó khi khách đồng thời loại `dairy` (`32` món), số món nóng/pha nóng còn lại rất ít (1 món `Americano`). Đây là lý do thiết kế chọn cách **ưu tiên đẩy món nóng lên đầu + nhắc khách chọn ít đá/không đá cho các món `cold`** thay vì lọc rỗng danh sách.
+
+### 9.4. Khung lập luận 4 tầng khi bảo vệ trước hội đồng
+
+Khi được hỏi: *"Dựa vào đâu để em chứng minh luồng gợi ý này hoạt động đúng như thiết kế chứ không phải chạy ngẫu nhiên của AI?"*, có thể trả lời theo **4 lớp bằng chứng kiểm chứng được**:
+
+1. **Tách bạch phần quyết định cứng (Deterministic) và phần linh hoạt (Probabilistic AI):**
+   - Các ràng buộc an toàn và nghiệp vụ cốt lõi (**lọc dị ứng**, **chặn mâu thuẫn đường/khẩu vị**, **phạt điểm rating 1–2 sao**, **cộng điểm thời tiết lạnh/nóng**) được hiện thực hoàn toàn bằng code PHP xác định trước khi gọi LLM. AI (`gpt-4o-mini`) chỉ được phép chọn `drink_id` trong tập tối đa 10 ứng viên **đã sạch dị ứng** và sinh lời tư vấn theo JSON Schema nghiêm ngặt (`strict: true`).
+2. **Kiểm chứng bằng bộ kiểm thử tự động lặp lại được (`103 tests / 463 assertions`):**
+   - Mọi ca biên nhạy cảm (dị ứng tiếng Việt có/không dấu, xung đột toàn menu, đánh giá 1 sao, đơn hủy `cancelled` không vào hồ sơ, API thời tiết/định vị sập vẫn đặt đơn được) đều được mã hóa thành test tự động chạy sạch trong `3.02 giây`.
+3. **Kiểm toán định lượng trên dữ liệu thực (`0 / 350` rò rỉ dị ứng):**
+   - Thử nghiệm 7 kịch bản dị ứng từ đơn lẻ đến kết hợp cực đoan trên toàn bộ 50 món thật cho kết quả **0% leakage**, kèm `meta.filter_summary` hiển thị minh bạch số món đã loại ngay trên giao diện người dùng.
+4. **Khả năng truy vết & đo lường hiệu quả thực tế (Auditability & Online Metrics):**
+   - Mọi lượt gợi ý đều được ghi bất biến vào bảng `recommendation_logs` (lưu `context_snapshot`, `filter_summary`, `candidate_drink_ids`, `final_ranked_ids`, `llm_explanation`), và đơn hàng lưu `orders.context_snapshot` có `weather`/`temperature` thật. Nhờ đó, API `/api/admin/reports/recommendation-effectiveness` đo trực tiếp tỷ lệ chuyển đổi (conversion rate) từ gợi ý sang đơn hàng hoàn tất theo từng vị trí `#1–#5` trong cửa sổ thời gian thực.

@@ -11,6 +11,7 @@ Lưu hồ sơ sở thích cá nhân hoá của từng user — nền tảng cho 
 | `id` | BIGINT UNSIGNED | NO | AUTO_INCREMENT | PK | Khoá chính |
 | `user_id` | BIGINT UNSIGNED | NO | | FK → `users.id`, UNIQUE | Chủ sở hữu hồ sơ |
 | `taste_tags` | JSON | YES | NULL | | Mảng string, VD `["ngọt","có_caffeine"]` |
+| `avoid_allergens` | JSON | YES | NULL | | Mảng `AllergenTag` (`dairy`, `caffeine`, `nuts`, `soy`, `gluten`) cần loại trừ tuyệt đối |
 | `sugar_level_default` | ENUM('0','30','50','70','100') | NO | `'100'` | | % đường mặc định khi đặt hàng |
 | `ice_level_default` | ENUM('no_ice','less_ice','normal_ice','extra_ice') | NO | `'normal_ice'` | | Mức đá mặc định |
 | `allergy_notes` | TEXT | YES | NULL | | Ghi chú dị ứng (free text) |
@@ -34,7 +35,7 @@ Lưu hồ sơ sở thích cá nhân hoá của từng user — nền tảng cho 
 ## Business rules liên quan
 
 - **Không bao giờ `INSERT` thêm dòng thứ 2** cho cùng 1 `user_id` — luôn `updateOrCreate(['user_id' => $id], [...])` ở tầng Laravel.
-- Mỗi khi `taste_tags`, `sugar_level_default`, `ice_level_default`, `allergy_notes` thay đổi (UC-02), hoặc có `rating` mới (UC-07): ghép lại `profile_text` (sở thích khai báo + lịch sử mua gần nhất + đánh giá gần nhất) → dispatch `UpdateUserProfileEmbeddingJob` (queued, không block request) → job gọi OpenAI Embeddings, cập nhật `profile_embedding`.
+- Mỗi khi `taste_tags`, `sugar_level_default`, `ice_level_default` thay đổi (UC-02), có `rating` mới (UC-07), hoặc đơn hàng chuyển sang `done` (FR1): ghép lại `profile_text` (sở thích khai báo + lịch sử đơn `done` gần nhất + đánh giá cao; **không** đưa `allergy_notes` tự do vào `profile_text` để bảo vệ quyền riêng tư và tránh lỗi phủ định khi embed) → dispatch `UpdateUserProfileEmbeddingJob` (queued, không block request) → job gọi OpenAI Embeddings, cập nhật `profile_embedding`.
 - `profile_embedding` **không được tính lại** nếu `profile_text` không đổi (FR6) — nên so sánh hash/nội dung `profile_text` trước khi gọi API tốn phí.
 - Nếu `profile_embedding` là `NULL` (user mới, chưa từng tương tác) → Recommendation module fallback theo mục 1.5 SPEC: dùng gợi ý theo lịch sử mua + thời gian hệ thống, bỏ qua bước cosine similarity.
 

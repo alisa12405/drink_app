@@ -35,6 +35,7 @@ class StoreOrderRequest extends FormRequest
                 Rule::exists('drinks', 'id')->where('is_available', true)->whereNull('deleted_at'),
             ],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:20'],
+            'items.*.serving_temperature' => ['nullable', 'string', Rule::in(['hot', 'cold'])],
             'items.*.sugar_level' => ['nullable', Rule::enum(SugarLevel::class)],
             'items.*.ice_level' => ['nullable', Rule::enum(IceLevel::class)],
             'items.*.note' => ['nullable', 'string', 'max:255'],

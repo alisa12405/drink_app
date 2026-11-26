@@ -17,6 +17,7 @@ class RecommendationResource extends JsonResource
             'drink' => new DrinkResource($this->resource['drink']),
             'score' => $this->resource['score'],
             'explanation' => $this->resource['explanation'],
+            'score_breakdown' => $this->resource['score_breakdown'] ?? null,
         ];
     }
 }

@@ -82,12 +82,12 @@ Màu bổ trợ dùng trực tiếp trong `App.tsx` (không phải token nhưng 
 | `AppLogo` | Logo thương hiệu vector SVG | Logo hình ly đồ uống cách điệu (sóng sữa/trà, trân châu boba, đá lạnh, ống hút, lá trà tươi và ngôi sao AI thông minh), phối dải màu caramel/amber. Dùng chung cho header, favicon thẻ trình duyệt (`favicon.svg`) và trang xác thực. |
 | `AppNavbar` | Header sticky glassmorphism và sidebar điều hướng | Header bán trong suốt (`backdrop-blur-md`), nút mở sidebar chức năng, logo SVG, link nhanh trên desktop (Menu/Sở thích/Lịch sử/Quản trị), chuông thông báo, user chip và nút giỏ hàng kèm số lượng món. Sidebar chứa link theo role, tự đóng khi chọn mục hoặc bấm Escape. |
 | `WelcomeBanner` | Banner giới thiệu & chào mừng | Nền gradient caramel đậm đà, hiệu ứng ánh sáng mờ, lời chào cá nhân hóa, huy hiệu tính năng (pha chế 5–10p, 100% nguyên liệu chọn lọc) và đồ họa ly đồ uống vector cách điệu. |
-| `RecommendationBanner` | Khối gợi ý AI cá nhân hóa | Thẻ thời gian và thời tiết theo vị trí với kính mờ (glassmorphism); chọn ngữ cảnh (học tập, thư giãn...); nút gọi gợi ý top 5; hiển thị câu lý do tổng quát và lưới 5 món có thứ hạng (#1, #2, #3...) kèm lý do riêng và nút thêm nhanh vào giỏ. |
+| `RecommendationBanner` | Khối gợi ý AI cá nhân hóa | Thẻ thời gian và thời tiết theo vị trí với kính mờ (glassmorphism); chọn ngữ cảnh (học tập, thư giãn...); nút gọi gợi ý top 5; badge minh bạch số món đã tự động loại trừ theo dị ứng; trạng thái riêng khi bộ lọc dị ứng loại hết món kèm nút điều chỉnh hồ sơ; câu lý do tổng quát và lưới 5 món có thứ hạng (#1–#5) kèm lý do riêng và nút thêm nhanh vào giỏ. |
 | `CategorySidebar` | Danh mục món uống | Lọc theo danh mục (Tất cả, Trà sữa, Cà phê, Nước ép...); desktop là cột cố định có header, mobile/tablet là thanh cuộn ngang mượt mà. |
-| `DrinkCard` | Thẻ món ăn dạng lưới (tối thiểu 3–4 cột trên desktop) | Ảnh món phóng to mượt khi rê chuột; huy hiệu "Bán chạy" (flame), huy hiệu nhiệt độ (Nóng/Đá/Nóng&Đá); tên món, mô tả 2 dòng, calo; giá nổi bật và nút "+ Chọn món" tactile. |
+| `DrinkCard` | Thẻ món ăn dạng lưới (tối thiểu 3–4 cột trên desktop) | Ảnh món phóng to mượt khi rê chuột; huy hiệu "Bán chạy" (flame), huy hiệu cảnh báo dị ứng (nếu xung đột hồ sơ customer đang đăng nhập), huy hiệu nhiệt độ (Nóng/Đá/Nóng&Đá); tên món, mô tả 2 dòng, calo; giá nổi bật và nút "+ Chọn món" tactile. |
 | `CartDrawer` | Giỏ hàng dạng slide-over drawer (trượt từ phải) | Thay thế panel giỏ hàng cố định chiếm chỗ; mở từ nút giỏ hàng trên navbar hoặc thanh giỏ hàng nổi phía dưới. Hiển thị danh sách món (ảnh, tên, stepper tăng giảm, nút xóa), tổng tiền, ghi chú tùy chỉnh và nút thanh toán lớn. |
 | `FloatingCartPill` | Thanh giỏ hàng nổi dưới chân trang | Xuất hiện tự động khi giỏ có món (`totalQuantity > 0`) trên trang menu, cho phép mở nhanh `CartDrawer` mà không che khuất danh sách sản phẩm. |
-| `DrinkDetailModal` | Thẻ modal xem chi tiết món & lý do gợi ý AI | Khi bấm vào bất kỳ món gợi ý hoặc món trong menu: hiển thị trọn vẹn 100% tên món, mô tả, ảnh lớn, huy hiệu nhiệt độ, calo; khối nổi bật "Lý do AI gợi ý món này cho bạn" (không bị cắt chữ); bộ chọn mức đường (0–100%), mức đá, ghi chú riêng và bộ đếm số lượng kèm nút thêm vào giỏ. |
+| `DrinkDetailModal` | Thẻ modal xem chi tiết món & lý do gợi ý AI | Khi bấm vào bất kỳ món gợi ý hoặc món trong menu: hiển thị trọn vẹn 100% tên món, mô tả, ảnh lớn, huy hiệu nhiệt độ, calo; khung cảnh báo cá nhân nếu món chứa thành phần gây dị ứng của user; nhãn thành phần lưu ý (`allergens`); khối nổi bật "Lý do AI gợi ý món này cho bạn"; bộ chọn mức đường (0–100%), mức đá, ghi chú riêng và bộ đếm số lượng kèm nút thêm vào giỏ. |
 | `ProgressSteps` | Thanh 3 bước Cart → Checkout → Complete | Dùng trên trang Checkout/Confirmation; bước đã qua/hiện tại tô màu primary, bước sau màu xám; có đường nối giữa các bước. |
 | `SectionHeader` | Tiêu đề đánh số cho từng khối form trong Checkout | Số thứ tự trong hình tròn primary + tiêu đề in đậm font Poppins. |
 | `FormField` | Input có label nhỏ phía trên | Style input dùng chung toàn app (border-border, rounded-xl, focus ring primary). |
@@ -105,8 +105,9 @@ AppNavbar (drawer toggle | SVG logo | nav desktop links | thông báo / auth | g
 WelcomeBanner (hero banner với thông điệp & minh họa đồ uống vector)
 RecommendationBanner (AI Gợi ý cá nhân hóa + thời tiết & thời gian thời gian thực)
 ┌────────────────┬─────────────────────────────────────────────────────────┐
-│ CategorySidebar│ Toolbar: Tiêu đề danh mục, số lượng món & ô tìm kiếm    │
-│ (danh mục món) ├─────────────────────────────────────────────────────────┤
+│ CategorySidebar│ Toolbar: Tiêu đề danh mục, số lượng món, ô tìm kiếm     │
+│ (danh mục món) │ + nút gạt "Ẩn món gây dị ứng của tôi" (khi có dị ứng)   │
+│                ├─────────────────────────────────────────────────────────┤
 │                │ Grid DrinkCard: Tối thiểu 3–4 món một hàng trên desktop │
 │                │ (md:grid-cols-3, xl:grid-cols-4)                        │
 └────────────────┴─────────────────────────────────────────────────────────┘

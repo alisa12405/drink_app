@@ -6,6 +6,7 @@ import { ordersApi, ratingsApi } from '@/services/api'
 import {
   ORDER_STATUS_LABELS,
   ORDER_STATUS_BADGE_CLASSES,
+  formatOrderItemOptions,
   getCategoryEmoji,
   getOrderTypeInfo,
 } from '@/constants/drinkOptions'
@@ -173,7 +174,7 @@ async function submitRating(orderId, drinkId) {
                 </div>
                 <div class="flex-1 min-w-0">
                   <p class="text-sm font-semibold text-foreground truncate">{{ item.quantity }}× {{ item.drink_name }}</p>
-                  <p class="text-xs text-muted-foreground">{{ item.sugar_level }}% đường · {{ item.ice_level }}</p>
+                  <p class="text-xs text-muted-foreground">{{ formatOrderItemOptions(item) }}</p>
                 </div>
                 <span class="text-sm font-bold text-primary shrink-0">
                   {{ Number(item.subtotal).toLocaleString('vi-VN') }}đ

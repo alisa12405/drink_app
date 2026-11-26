@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Enums\AllergenTag;
 use App\Enums\TemperatureType;
 use App\Jobs\UpdateDrinkEmbeddingJob;
 use App\Models\Drink;
+use App\Models\DrinkSimilarity;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -118,6 +120,111 @@ class DrinkTest extends TestCase
         $this->post("/api/admin/drinks/{$drink->id}/image", [
             'image' => UploadedFile::fake()->create('unsafe.svg', 20, 'image/svg+xml'),
         ])->assertUnprocessable()->assertJsonValidationErrors(['image']);
+    }
+
+    public function test_admin_can_store_and_validate_drink_allergens(): void
+    {
+        Bus::fake();
+        Sanctum::actingAs(User::factory()->admin()->create());
+
+        $this->postJson('/api/admin/drinks', [
+            ...$this->drinkPayload(),
+            'allergens' => ['invalid_value'],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['allergens.0']);
+
+        $this->postJson('/api/admin/drinks', [
+            ...$this->drinkPayload(),
+            'allergens' => [AllergenTag::Dairy->value, AllergenTag::Caffeine->value],
+        ])
+            ->assertCreated()
+            ->assertJsonPath('data.allergens', [AllergenTag::Dairy->value, AllergenTag::Caffeine->value]);
+    }
+
+    public function test_admin_can_backfill_missing_or_all_drink_embeddings(): void
+    {
+        Bus::fake();
+
+        $this->postJson('/api/admin/drinks/backfill-embeddings')->assertUnauthorized();
+
+        Sanctum::actingAs(User::factory()->create());
+        $this->postJson('/api/admin/drinks/backfill-embeddings')->assertForbidden();
+
+        Sanctum::actingAs(User::factory()->admin()->create());
+
+        config(['services.openai.key' => '']);
+        $this->postJson('/api/admin/drinks/backfill-embeddings')->assertUnprocessable();
+
+        config(['services.openai.key' => 'test-openai-key']);
+        Drink::factory()->create(['name' => 'Đã có vector', 'description_embedding' => [0.1, 0.2]]);
+        Drink::factory()->count(2)->create(['description_embedding' => null]);
+
+        $this->getJson('/api/admin/drinks')
+            ->assertOk()
+            ->assertJsonPath('meta.embedding_stats.total', 3)
+            ->assertJsonPath('meta.embedding_stats.embedded', 1)
+            ->assertJsonPath('meta.embedding_stats.missing', 2)
+            ->assertJsonMissingPath('data.0.description_embedding');
+
+        $this->postJson('/api/admin/drinks/backfill-embeddings')
+            ->assertAccepted()
+            ->assertJsonPath('data.total', 3)
+            ->assertJsonPath('data.embedded', 1)
+            ->assertJsonPath('data.missing', 2)
+            ->assertJsonPath('data.dispatched', 2)
+            ->assertJsonPath('data.force', false);
+
+        Bus::assertDispatchedTimes(UpdateDrinkEmbeddingJob::class, 2);
+
+        $this->postJson('/api/admin/drinks/backfill-embeddings', ['force' => true])
+            ->assertAccepted()
+            ->assertJsonPath('data.dispatched', 3)
+            ->assertJsonPath('data.force', true);
+
+        Bus::assertDispatchedTimes(UpdateDrinkEmbeddingJob::class, 5);
+    }
+
+    public function test_public_related_drinks_returns_collaborative_and_fallback_available_drinks(): void
+    {
+        $source = Drink::factory()->create(['name' => 'Cà phê sữa đá', 'category' => 'cà phê', 'tags' => ['coffee']]);
+        $coBought = Drink::factory()->create(['name' => 'Americano', 'category' => 'cà phê', 'tags' => ['coffee']]);
+        $unavailable = Drink::factory()->unavailable()->create(['name' => 'Món ngừng bán', 'category' => 'cà phê']);
+        Drink::factory()->count(4)->create(['category' => 'trà trái cây', 'tags' => ['fruit_tea']]);
+
+        $this->getJson("/api/drinks/{$unavailable->id}/related")->assertNotFound();
+
+        // Fallback when drink_similarities is empty.
+        $fallbackResp = $this->getJson("/api/drinks/{$source->id}/related")
+            ->assertOk()
+            ->assertJsonCount(4, 'data')
+            ->assertJsonPath('meta.source', 'fallback');
+        $fallbackIds = collect($fallbackResp->json('data'))->pluck('id')->all();
+        $this->assertNotContains($source->id, $fallbackIds);
+        $this->assertNotContains($unavailable->id, $fallbackIds);
+
+        // Collaborative when drink_similarities is populated.
+        DrinkSimilarity::query()->create([
+            'drink_id' => $source->id,
+            'similar_drink_id' => $coBought->id,
+            'score' => 0.9123,
+            'co_order_count' => 12,
+            'computed_at' => now(),
+        ]);
+        DrinkSimilarity::query()->create([
+            'drink_id' => $source->id,
+            'similar_drink_id' => $unavailable->id,
+            'score' => 0.9999,
+            'co_order_count' => 20,
+            'computed_at' => now(),
+        ]);
+
+        $cfResp = $this->getJson("/api/drinks/{$source->id}/related")
+            ->assertOk()
+            ->assertJsonCount(4, 'data')
+            ->assertJsonPath('meta.source', 'collaborative')
+            ->assertJsonPath('data.0.id', $coBought->id);
+        $cfIds = collect($cfResp->json('data'))->pluck('id')->all();
+        $this->assertNotContains($source->id, $cfIds);
+        $this->assertNotContains($unavailable->id, $cfIds);
     }
 
     /**

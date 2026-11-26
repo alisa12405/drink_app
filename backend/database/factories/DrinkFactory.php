@@ -25,6 +25,7 @@ class DrinkFactory extends Factory
             'calories' => fake()->numberBetween(80, 400),
             'temperature_type' => fake()->randomElement(TemperatureType::cases()),
             'tags' => ['demo'],
+            'allergens' => null,
             'image_url' => null,
             'is_available' => true,
         ];

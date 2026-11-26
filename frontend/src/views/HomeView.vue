@@ -2,10 +2,12 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useRouter } from 'vue-router'
-import { Search, ShoppingBag, ArrowRight } from 'lucide-vue-next'
+import { Search, ShieldAlert, ShoppingBag, ArrowRight } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { useMenuStore } from '@/stores/menu'
+import { usePreferenceStore } from '@/stores/preference'
+import { getDrinkAllergyConflicts } from '@/utils/allergyMatcher'
 import AppNavbar from '@/components/layout/AppNavbar.vue'
 import WelcomeBanner from '@/components/menu/WelcomeBanner.vue'
 import RecommendationBanner from '@/components/menu/RecommendationBanner.vue'
@@ -18,7 +20,9 @@ const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
 const menu = useMenuStore()
+const preferenceStore = usePreferenceStore()
 const { drinks, isLoading, isRefreshing, loadError } = storeToRefs(menu)
+const { preference, hideAllergicDrinks, hasAllergies } = storeToRefs(preferenceStore)
 
 const activeCategory = ref('all')
 const searchQuery = ref('')
@@ -42,7 +46,40 @@ function onAddFromDetail(payload) {
   cart.addItem(payload.drink, payload.options)
 }
 
-onMounted(() => menu.load())
+onMounted(() => {
+  menu.load()
+  if (auth.isAuthenticated) {
+    void preferenceStore.load()
+  }
+})
+
+watch(
+  () => auth.isAuthenticated,
+  (loggedIn) => {
+    if (loggedIn) {
+      void preferenceStore.load()
+    }
+  },
+)
+
+const allergyConflictMap = computed(() => {
+  const map = new Map()
+  if (!auth.isAuthenticated || !hasAllergies.value) return map
+
+  for (const drink of drinks.value) {
+    const conflicts = getDrinkAllergyConflicts(drink, preference.value)
+    if (conflicts.length > 0) {
+      map.set(drink.id, conflicts)
+    }
+  }
+  return map
+})
+
+const allergicDrinkCount = computed(() => allergyConflictMap.value.size)
+
+const selectedDrinkConflicts = computed(() =>
+  selectedDrink.value ? (allergyConflictMap.value.get(selectedDrink.value.id) ?? []) : [],
+)
 
 const categories = computed(() => {
   const unique = [...new Set(drinks.value.map((drink) => drink.category))]
@@ -54,6 +91,10 @@ const categories = computed(() => {
 
 const filteredDrinks = computed(() => {
   let list = drinks.value
+
+  if (auth.isAuthenticated && hasAllergies.value && hideAllergicDrinks.value) {
+    list = list.filter((drink) => !allergyConflictMap.value.has(drink.id))
+  }
 
   if (activeCategory.value !== 'all') {
     list = list.filter((drink) => drink.category === activeCategory.value)
@@ -99,7 +140,7 @@ const categoryLabel = computed(() => {
   return categories.value.find((cat) => cat.value === activeCategory.value)?.label ?? 'Tất cả món'
 })
 
-watch([activeCategory, searchQuery], () => {
+watch([activeCategory, searchQuery, hideAllergicDrinks], () => {
   currentPage.value = 1
 })
 
@@ -161,38 +202,74 @@ function goToCheckout() {
         <!-- Products Area -->
         <main ref="menuSection" class="flex-1 min-w-0 w-full scroll-mt-24">
           <!-- Filter & Search Toolbar -->
-          <div class="bg-card rounded-2xl border border-border p-4 mb-6 shadow-xs flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-            <div class="flex items-center gap-2 min-w-0">
-              <h2 class="font-heading font-bold text-lg sm:text-xl text-foreground truncate">
-                {{ categoryLabel }}
-              </h2>
-              <span class="text-xs px-2.5 py-0.5 rounded-full bg-secondary text-primary font-bold shrink-0">
-                {{ filteredDrinks.length }} món
-              </span>
-              <span v-if="isRefreshing" class="text-xs text-muted-foreground animate-pulse ml-2 shrink-0">
-                Đang làm mới…
-              </span>
+          <div class="bg-card rounded-2xl border border-border p-4 mb-6 shadow-xs flex flex-col gap-3">
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+              <div class="flex items-center gap-2 min-w-0">
+                <h2 class="font-heading font-bold text-lg sm:text-xl text-foreground truncate">
+                  {{ categoryLabel }}
+                </h2>
+                <span class="text-xs px-2.5 py-0.5 rounded-full bg-secondary text-primary font-bold shrink-0">
+                  {{ filteredDrinks.length }} món
+                </span>
+                <span v-if="isRefreshing" class="text-xs text-muted-foreground animate-pulse ml-2 shrink-0">
+                  Đang làm mới…
+                </span>
+              </div>
+
+              <!-- Search Input -->
+              <div class="relative w-full sm:w-64 md:w-80 shrink-0">
+                <Search
+                  :size="16"
+                  class="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
+                />
+                <input
+                  v-model="searchQuery"
+                  type="text"
+                  placeholder="Tìm trà sữa, cà phê..."
+                  class="w-full h-10 pl-10 pr-4 rounded-xl border border-border bg-background text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
+                />
+                <button
+                  v-if="searchQuery"
+                  type="button"
+                  class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground"
+                  @click="searchQuery = ''"
+                >
+                  ✕
+                </button>
+              </div>
             </div>
 
-            <!-- Search Input -->
-            <div class="relative w-full sm:w-64 md:w-80 shrink-0">
-              <Search
-                :size="16"
-                class="absolute left-3.5 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none"
-              />
-              <input
-                v-model="searchQuery"
-                type="text"
-                placeholder="Tìm trà sữa, cà phê..."
-                class="w-full h-10 pl-10 pr-4 rounded-xl border border-border bg-background text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 transition-all"
-              />
+            <!-- Allergy Filter Toggle (Authenticated customers with declared allergies) -->
+            <div
+              v-if="auth.isAuthenticated && hasAllergies"
+              class="pt-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-3"
+            >
+              <div class="flex items-center gap-2 text-xs text-muted-foreground">
+                <ShieldAlert :size="15" class="text-rose-600 shrink-0" />
+                <span>
+                  Phát hiện <strong class="text-foreground">{{ allergicDrinkCount }}</strong> món chứa thành phần bạn cần tránh.
+                </span>
+              </div>
+
               <button
-                v-if="searchQuery"
                 type="button"
-                class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground"
-                @click="searchQuery = ''"
+                role="switch"
+                :aria-checked="hideAllergicDrinks"
+                class="inline-flex items-center gap-2.5 text-xs font-semibold cursor-pointer select-none"
+                @click="preferenceStore.toggleHideAllergicDrinks()"
               >
-                ✕
+                <span :class="hideAllergicDrinks ? 'text-rose-700' : 'text-foreground'">
+                  Ẩn món gây dị ứng của tôi
+                </span>
+                <span
+                  class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors duration-200"
+                  :class="hideAllergicDrinks ? 'bg-rose-600' : 'bg-muted'"
+                >
+                  <span
+                    class="inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow-xs transition-transform duration-200"
+                    :class="hideAllergicDrinks ? 'translate-x-5.5' : 'translate-x-0.5'"
+                  />
+                </span>
               </button>
             </div>
           </div>
@@ -230,13 +307,23 @@ function goToCheckout() {
             <p class="text-sm text-muted-foreground mt-1 max-w-sm">
               Thử tìm kiếm với từ khóa khác hoặc chuyển sang danh mục "Tất cả món".
             </p>
-            <button
-              type="button"
-              class="mt-4 px-4 py-2 rounded-xl bg-secondary text-primary font-semibold text-xs hover:bg-accent transition-colors"
-              @click="activeCategory = 'all'; searchQuery = ''"
-            >
-              Xem tất cả món
-            </button>
+            <div class="mt-4 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                class="px-4 py-2 rounded-xl bg-secondary text-primary font-semibold text-xs hover:bg-accent transition-colors cursor-pointer"
+                @click="activeCategory = 'all'; searchQuery = ''"
+              >
+                Xem tất cả món
+              </button>
+              <button
+                v-if="auth.isAuthenticated && hasAllergies && hideAllergicDrinks"
+                type="button"
+                class="px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 font-semibold text-xs hover:bg-rose-100 transition-colors cursor-pointer"
+                @click="preferenceStore.setHideAllergicDrinks(false)"
+              >
+                Hiện lại món có thành phần dị ứng
+              </button>
+            </div>
           </div>
 
           <!-- Products Grid: MINIMUM 3 ITEMS PER ROW on desktop -->
@@ -250,6 +337,7 @@ function goToCheckout() {
                   v-for="(drink, index) in paginatedDrinks"
                   :key="drink.id"
                   :drink="drink"
+                  :allergy-conflicts="allergyConflictMap.get(drink.id) ?? []"
                   class="animate-drink-in"
                   :style="{ animationDelay: `${index * 30}ms` }"
                   @add="onAddToCart"
@@ -369,6 +457,7 @@ function goToCheckout() {
     <DrinkDetailModal
       :is-open="isDetailOpen"
       :drink="selectedDrink"
+      :allergy-conflicts="selectedDrinkConflicts"
       @close="closeDetail"
       @add="onAddFromDetail"
     />

@@ -1,11 +1,18 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { CheckCircle2, Minus, Plus, ShoppingBag, Trash2 } from 'lucide-vue-next'
+import { CheckCircle2, Minus, Plus, ShoppingBag, Sparkles, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
-import { ordersApi } from '@/services/api'
-import { SUGAR_OPTIONS, ICE_OPTIONS, ORDER_TYPE_OPTIONS } from '@/constants/drinkOptions'
+import { usePreferenceStore } from '@/stores/preference'
+import { useRecommendationStore } from '@/stores/recommendation'
+import { drinksApi, ordersApi } from '@/services/api'
+import {
+  SUGAR_OPTIONS,
+  ICE_OPTIONS,
+  ORDER_TYPE_OPTIONS,
+  SERVING_TEMPERATURE_OPTIONS,
+} from '@/constants/drinkOptions'
 import DrinkThumbnail from '@/components/menu/DrinkThumbnail.vue'
 import AppNavbar from '@/components/layout/AppNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
@@ -18,6 +25,16 @@ import RadioCard from '@/components/ui/RadioCard.vue'
 const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
+const preferenceStore = usePreferenceStore()
+const recStore = useRecommendationStore()
+
+function onItemServingTemperatureChange(item) {
+  if (item.serving_temperature === 'hot') {
+    item.ice_level = 'no_ice'
+  } else {
+    item.ice_level = preferenceStore.preference?.ice_level_default || 'normal_ice'
+  }
+}
 
 const PAYMENT_OPTIONS = [
   { value: 'cash', label: 'Tiền mặt', icon: '💵' },
@@ -32,10 +49,43 @@ const guestName = ref('')
 const isSubmitting = ref(false)
 const errorMessage = ref('')
 const lastOrder = ref(null)
+const relatedDrinks = ref([])
+const relatedSource = ref('')
+
+const primaryCartDrinkId = computed(() => cart.items[0]?.drink_id ?? null)
+const visibleRelatedDrinks = computed(() => {
+  const inCartIds = new Set(cart.items.map((item) => item.drink_id))
+  return relatedDrinks.value.filter((drink) => !inCartIds.has(drink.id)).slice(0, 4)
+})
+
+async function loadRelatedForCart(drinkId) {
+  if (!drinkId) {
+    relatedDrinks.value = []
+    relatedSource.value = ''
+    return
+  }
+
+  try {
+    const { data } = await drinksApi.related(drinkId)
+    relatedDrinks.value = data.data ?? []
+    relatedSource.value = data.meta?.source ?? ''
+  } catch {
+    relatedDrinks.value = []
+    relatedSource.value = ''
+  }
+}
 
 onMounted(() => {
   if (cart.items.length === 0) {
     router.replace({ name: 'home' })
+    return
+  }
+  void loadRelatedForCart(primaryCartDrinkId.value)
+})
+
+watch(primaryCartDrinkId, (nextId, prevId) => {
+  if (nextId && nextId !== prevId) {
+    void loadRelatedForCart(nextId)
   }
 })
 
@@ -64,12 +114,16 @@ async function confirmOrder() {
       items: cart.items.map((item) => ({
         drink_id: item.drink_id,
         quantity: item.quantity,
+        serving_temperature: item.serving_temperature,
         sugar_level: item.sugar_level,
-        ice_level: item.ice_level,
+        ice_level: item.serving_temperature === 'hot' ? 'no_ice' : item.ice_level,
         note: item.note || null,
       })),
       order_type: orderType.value,
       occasion: note.value.trim() || null,
+      ...(recStore.coordinates
+        ? { lat: recStore.coordinates.lat, lon: recStore.coordinates.lon }
+        : {}),
     })
     lastOrder.value = data.data
     cart.clear()
@@ -173,18 +227,35 @@ function goToOrderHistory() {
                 </button>
               </div>
 
-              <div class="flex items-center gap-2 pl-14">
+              <div class="flex items-center gap-2 pl-14 flex-wrap">
                 <select
                   v-model="item.sugar_level"
-                  class="flex-1 text-xs border border-border rounded-lg px-2.5 py-2 bg-input-background text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+                  class="flex-1 min-w-[130px] text-xs border border-border rounded-lg px-2.5 py-2 bg-input-background text-foreground outline-none focus:ring-2 focus:ring-primary/30"
                 >
                   <option v-for="option in SUGAR_OPTIONS" :key="option.value" :value="option.value">
                     {{ option.label }}
                   </option>
                 </select>
                 <select
+                  v-if="item.temperature_type === 'both'"
+                  v-model="item.serving_temperature"
+                  class="flex-1 min-w-[130px] text-xs border border-border rounded-lg px-2.5 py-2 bg-input-background text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+                  @change="onItemServingTemperatureChange(item)"
+                >
+                  <option v-for="opt in SERVING_TEMPERATURE_OPTIONS" :key="opt.value" :value="opt.value">
+                    {{ opt.icon }} {{ opt.label }}
+                  </option>
+                </select>
+                <span
+                  v-if="item.serving_temperature === 'hot'"
+                  class="text-xs font-semibold px-3 py-2 rounded-lg bg-amber-50 border border-amber-200/80 text-amber-900"
+                >
+                  🔥 Dùng nóng
+                </span>
+                <select
+                  v-else
                   v-model="item.ice_level"
-                  class="flex-1 text-xs border border-border rounded-lg px-2.5 py-2 bg-input-background text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+                  class="flex-1 min-w-[130px] text-xs border border-border rounded-lg px-2.5 py-2 bg-input-background text-foreground outline-none focus:ring-2 focus:ring-primary/30"
                 >
                   <option v-for="option in ICE_OPTIONS" :key="option.value" :value="option.value">
                     {{ option.label }}
@@ -198,6 +269,49 @@ function goToOrderHistory() {
                 placeholder="Ghi chú riêng cho món (tuỳ chọn)"
                 class="ml-14 text-xs border border-border rounded-lg px-3 py-2 bg-input-background text-foreground outline-none focus:ring-2 focus:ring-primary/30 placeholder-gray-400"
               />
+            </div>
+          </div>
+        </BaseCard>
+
+        <BaseCard v-if="visibleRelatedDrinks.length > 0">
+          <div class="flex items-center justify-between gap-2 mb-3">
+            <div class="flex items-center gap-2">
+              <Sparkles :size="16" class="text-primary" />
+              <h2 class="font-heading font-bold text-sm sm:text-base text-foreground">Khách cũng thường chọn thêm</h2>
+            </div>
+            <span
+              v-if="relatedSource === 'collaborative'"
+              class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-secondary text-primary"
+            >
+              Hay đặt cùng
+            </span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div
+              v-for="rel in visibleRelatedDrinks"
+              :key="rel.id"
+              class="flex items-center gap-3 rounded-xl border border-border p-3 bg-background/60"
+            >
+              <DrinkThumbnail
+                :image-url="rel.image_url"
+                :category="rel.category"
+                :name="rel.name"
+                size="sm"
+              />
+              <div class="min-w-0 flex-1">
+                <p class="text-sm font-semibold text-foreground truncate">{{ rel.name }}</p>
+                <p class="text-xs font-bold text-primary mt-0.5">
+                  {{ Number(rel.price).toLocaleString('vi-VN') }}đ
+                </p>
+              </div>
+              <button
+                type="button"
+                class="shrink-0 h-8 px-3 rounded-xl bg-secondary text-primary text-xs font-bold hover:bg-primary hover:text-primary-foreground transition-colors cursor-pointer inline-flex items-center gap-1"
+                @click="cart.addItem(rel)"
+              >
+                <Plus :size="13" />
+                Thêm
+              </button>
             </div>
           </div>
         </BaseCard>

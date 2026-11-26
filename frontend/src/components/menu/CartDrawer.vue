@@ -11,6 +11,7 @@ import {
   ShoppingBag,
 } from 'lucide-vue-next'
 import DrinkThumbnail from '@/components/menu/DrinkThumbnail.vue'
+import { formatOrderItemOptions } from '@/constants/drinkOptions'
 
 const props = defineProps({
   isOpen: {
@@ -152,6 +153,9 @@ onBeforeUnmount(() => {
                 <h4 class="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                   {{ item.name }}
                 </h4>
+                <p class="text-[11px] text-muted-foreground mt-0.5 truncate">
+                  {{ formatOrderItemOptions(item) }}
+                </p>
                 <p class="text-xs font-heading font-bold text-primary mt-0.5">
                   {{ (item.price * item.quantity).toLocaleString('vi-VN') }}đ
                 </p>

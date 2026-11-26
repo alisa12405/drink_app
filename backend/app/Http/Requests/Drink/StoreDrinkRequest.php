@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Drink;
 
+use App\Enums\AllergenTag;
 use App\Enums\TemperatureType;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -28,6 +29,8 @@ class StoreDrinkRequest extends FormRequest
             'temperature_type' => ['required', Rule::enum(TemperatureType::class)],
             'tags' => ['nullable', 'array'],
             'tags.*' => ['string', 'max:50'],
+            'allergens' => ['sometimes', 'nullable', 'array'],
+            'allergens.*' => [Rule::enum(AllergenTag::class)],
             'image_url' => ['nullable', 'string', 'max:255'],
             'is_available' => ['sometimes', 'boolean'],
         ];

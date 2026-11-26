@@ -12,6 +12,7 @@
 6. [ratings](#6-ratings)
 7. [recommendation_logs](#7-recommendation_logs)
 8. [notifications](#8-notifications)
+9. [drink_similarities](#9-drink_similarities)
 
 ---
 
@@ -61,6 +62,7 @@
 | `id` | BIGINT UNSIGNED (PK, AI) | NO | | Khoá chính |
 | `user_id` | BIGINT UNSIGNED (FK → users.id, UNIQUE) | NO | | 1 user – 1 hồ sơ |
 | `taste_tags` | JSON | YES | NULL | VD: `["ngọt","có_caffeine"]` |
+| `avoid_allergens` | JSON | YES | NULL | Danh sách nhóm dị ứng cần tránh (`AllergenTag`: `dairy`, `caffeine`, `nuts`, `soy`, `gluten`) |
 | `sugar_level_default` | ENUM('0','30','50','70','100') | NO | '100' | % đường mặc định |
 | `ice_level_default` | ENUM('no_ice','less_ice','normal_ice','extra_ice') | NO | 'normal_ice' | Mức đá mặc định |
 | `allergy_notes` | TEXT | YES | NULL | Ghi chú dị ứng |
@@ -105,6 +107,7 @@
 | `calories` | INT UNSIGNED | YES | NULL | Số calo |
 | `temperature_type` | ENUM('hot','cold','both') | NO | 'both' | Loại nhiệt độ phục vụ |
 | `tags` | JSON | YES | NULL | VD: `["best_seller","ít_ngọt"]` |
+| `allergens` | JSON | YES | NULL | Mảng `AllergenTag` (`dairy`, `caffeine`, `nuts`, `soy`, `gluten`) phục vụ lọc cứng dị ứng |
 | `image_url` | VARCHAR(255) | YES | NULL | Đường dẫn ảnh món |
 | `image_path` | VARCHAR(255) | YES | NULL | File ảnh do Admin tải lên disk public |
 | `is_available` | BOOLEAN | NO | true | Còn bán / đã ẩn khỏi menu |
@@ -150,7 +153,7 @@
 | `customer_name` | VARCHAR(100) | YES | NULL | Snapshot tên customer hoặc tên guest nhập lúc checkout |
 | `status` | ENUM('pending','confirmed','done','cancelled') | NO | 'pending' | Trạng thái đơn |
 | `total_price` | DECIMAL(10,2) | NO | | Tổng tiền = Σ(order_items.subtotal) |
-| `context_snapshot` | JSON | YES | NULL | `{hour, weather, temperature, occasion}` lúc đặt |
+| `context_snapshot` | JSON | YES | NULL | `{hour, weather, temperature, weather_captured_at, order_type, occasion, lat, lon}` lúc đặt |
 | `created_at` | TIMESTAMP | YES | NULL | |
 | `updated_at` | TIMESTAMP | YES | NULL | Thời điểm đổi trạng thái gần nhất |
 
@@ -264,6 +267,7 @@ Ràng buộc: UNIQUE `(user_id, order_id, drink_id)`.
 | `context_snapshot` | JSON | YES | NULL | Ngữ cảnh tại thời điểm gợi ý |
 | `candidate_drink_ids` | JSON | YES | NULL | Top 10 ID sau pre-filter + cosine similarity |
 | `final_ranked_ids` | JSON | YES | NULL | Top 5 ID sau khi LLM re-rank |
+| `score_breakdown` | JSON | YES | NULL | Điểm chi tiết 4 tín hiệu (`semantic`, `collaborative`, `context_popularity`, `rating`) và `penalty` cho Top 10 ứng viên (SPEC-02) |
 | `llm_explanation` | TEXT | YES | NULL | Giải thích của LLM (có thể là văn bản tổng hợp hoặc chuỗi JSON `{drink_id: explanation}` nếu cần giải thích riêng từng món) |
 | `created_at` | TIMESTAMP | YES | NULL | Bảng log immutable, không có `updated_at` |
 
@@ -324,3 +328,24 @@ Ràng buộc & Index:
   "updated_at": "2026-10-01T08:30:00Z"
 }
 ```
+
+---
+
+## 9. `drink_similarities`
+
+**Mục đích**: Lưu ma trận đồng xuất hiện Item-Item Collaborative Filtering tính offline từ các đơn hàng hoàn tất (`orders.status = 'done'`) để phục vụ tín hiệu `S_cf` trong `HybridScoringService` và endpoint `GET /api/drinks/{drink}/related` (SPEC-02).
+
+**Cấu trúc bảng**:
+
+| Cột | Kiểu | Null | Default | Mô tả |
+|---|---|---|---|---|
+| `id` | BIGINT UNSIGNED (PK, AI) | NO | | Khoá chính |
+| `drink_id` | BIGINT UNSIGNED (FK → drinks.id, CASCADE) | NO | | Món nguồn |
+| `similar_drink_id` | BIGINT UNSIGNED (FK → drinks.id, CASCADE) | NO | | Món tương đồng / hay đặt cùng |
+| `score` | DECIMAL(6,4) | NO | | Điểm Cosine-Lift đồng xuất hiện $[0, 1]$ |
+| `co_order_count` | INT UNSIGNED | NO | `0` | Số rổ khách hàng/đơn hàng mua cùng |
+| `computed_at` | TIMESTAMP | YES | NULL | Thời điểm chạy `recommendations:compute-signals` gần nhất |
+
+Ràng buộc & Index:
+- `UNIQUE (drink_id, similar_drink_id)`
+- `INDEX (drink_id, score)`

@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Enums\TemperatureType;
 use App\Models\Drink;
+use App\Services\DrinkAllergyFilterService;
 use Illuminate\Database\Seeder;
 use JsonException;
 use RuntimeException;
@@ -96,6 +97,14 @@ class DrinkSeeder extends Seeder
             throw new RuntimeException("Tags phải là một mảng JSON ở dòng {$line}.");
         }
 
+        $normalizedTags = array_values($tags);
+        $allergens = app(DrinkAllergyFilterService::class)->inferAllergens(
+            $row['name'],
+            $row['ingredients'],
+            $normalizedTags,
+            $row['category'],
+        );
+
         return [
             'name' => $row['name'],
             'description' => $row['description'],
@@ -104,7 +113,8 @@ class DrinkSeeder extends Seeder
             'price' => (float) $row['price'],
             'calories' => (int) $row['calories'],
             'temperature_type' => TemperatureType::from($row['temperature_type']),
-            'tags' => array_values($tags),
+            'tags' => $normalizedTags,
+            'allergens' => $allergens,
             'image_url' => $row['image_url'] !== '' ? $row['image_url'] : null,
             'is_available' => filter_var($row['is_available'], FILTER_VALIDATE_BOOL),
         ];

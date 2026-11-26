@@ -23,6 +23,7 @@ Route::prefix('auth')->group(function () {
 
 Route::get('drinks', [DrinkController::class, 'index']);
 Route::get('drinks/{drink}/image', [DrinkController::class, 'image']);
+Route::get('drinks/{drink}/related', [DrinkController::class, 'related']);
 Route::get('drinks/{drink}', [DrinkController::class, 'show']);
 Route::get('recommendation-context', [RecommendationController::class, 'context'])
     ->middleware('throttle:60,1');
@@ -53,6 +54,7 @@ Route::middleware(['auth:sanctum', 'active', 'role:admin'])->prefix('admin')->gr
     Route::put('users/{user}', [AdminUserController::class, 'update']);
 
     Route::get('drinks', [DrinkController::class, 'adminIndex']);
+    Route::post('drinks/backfill-embeddings', [DrinkController::class, 'backfillEmbeddings']);
     Route::get('drinks/{drink}', [DrinkController::class, 'adminShow']);
     Route::post('drinks', [DrinkController::class, 'store']);
     Route::post('drinks/{drink}/image', [DrinkController::class, 'uploadImage']);

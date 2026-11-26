@@ -197,6 +197,7 @@ Enum là hợp đồng giữa DB/PHP/JS:
 - `SugarLevel`: `0`, `30`, `50`, `70`, `100`
 - `IceLevel`: `no_ice`, `less_ice`, `normal_ice`, `extra_ice`
 - `TemperatureType`: `hot`, `cold`, `both`
+- `AllergenTag`: `dairy`, `caffeine`, `nuts`, `soy`, `gluten`
 
 Thay đổi enum phải đồng bộ PHP enum, migration/schema, Form Request, resource, frontend constants và tests.
 
@@ -308,10 +309,11 @@ Biến môi trường OpenAI/Weather đã được khai báo trong root/backend 
 - 2026-10-02: chuyển Compose sang production-only qua `drinks.hmmh.click`, bỏ Vite dev/phpMyAdmin/host ports/source bind mounts và xóa scaffold Vue; production build tự lint frontend, full backend PHPUnit **79 test / 323 assertion pass**, 7 service healthy, API domain HTTP 200; MySQL giữ 50 món, 4 user và 8 đơn.
 - 2026-10-11: thêm quản lý tài khoản admin và tổng quan doanh thu. Full PHPUnit trong container Docker **87 test / 362 assertion pass** trên SQLite in-memory; Pint trên 15 file PHP thay đổi pass; frontend lint/production build pass. Các container đang chạy giữ nguyên, không chạy migration lên MySQL.
 - 2026-11-01: rà soát toàn bộ dự án và cập nhật tài liệu (.md); hệ thống đang chạy thực tế trên Docker build tại `https://drinks.hmmh.click` với tài khoản quản trị viên `admin1@drinks.hmmh.click` (mật khẩu `Admin@3618`); hoàn thiện `README.md` gốc chuẩn (DOC-02), bổ sung tài liệu `notifications` và cập nhật đồng bộ các tài liệu triển khai/vận hành.
+- 2026-11-25: hoàn thành SPEC-01 (lọc cứng dị ứng `AllergenTag`/`DrinkAllergyFilterService`, phạt negative rating, đồng bộ implicit profile khi đơn `done`, lưu weather snapshot thật vào đơn hàng và nút gạt/cảnh báo dị ứng ở frontend). Full PHPUnit trên Docker image PHP 8.3 (SQLite in-memory) **98 test / 422 assertion pass**; Laravel Pint pass 23/23 file thay đổi; `docker compose build site` (ESLint + Vite production build) pass. Chưa chạy migration trực tiếp lên container MySQL đang chạy.
 
 ## 10. Test map hiện có
 
-Backend hiện có **81 feature test methods** (trong đó 1 test skeleton) + **6 unit test methods** (trong đó 1 placeholder), tổng cộng 87 test methods trong source.
+Backend hiện có **89 feature test methods** (trong đó 1 test skeleton) + **9 unit test methods** (trong đó 1 placeholder), tổng cộng 98 test methods trong source.
 
 | Test file | Bao phủ |
 |---|---|
@@ -329,6 +331,7 @@ Backend hiện có **81 feature test methods** (trong đó 1 test skeleton) + **
 | `EmbeddingJobTest.php` | nguồn embedding, ghi/xóa vector, record đã xóa |
 | `Unit/Services/EmbeddingServiceTest.php` | cosine edge cases, response hợp lệ và malformed |
 | `Unit/Services/WeatherServiceTest.php` | normalize/cache và provider failure fallback |
+| `Unit/Services/DrinkAllergyFilterServiceTest.php` | suy luận `AllergenTag` (gồm ngoại lệ sữa yến mạch/đậu đỏ), lọc cứng theo tag + ghi chú tiếng Việt và không nới lỏng |
 
 Khoảng trống test lớn nhất:
 
@@ -339,6 +342,7 @@ Khoảng trống test lớn nhất:
 
 ### 11.1 Đã hoàn thành trong code
 
+- [x] **SPEC-01 — Lọc cứng dị ứng, Negative Rating Penalty, Implicit Profile khi `done` & Order Weather Context**: thêm enum `AllergenTag`, 2 migration `drinks.allergens` (tự backfill 50 món) và `user_preferences.avoid_allergens`, service `DrinkAllergyFilterService` lọc cứng trước temperature/scoring/LLM (tuyệt đối không nới lỏng khi lọc hết → `allergy_filtered_empty`), phạt đánh giá 1–2 sao (`-0.35`/`-0.20`), bỏ `allergy_notes` khỏi `profile_text`, đồng bộ implicit profile sau `DB::afterCommit` khi đơn chuyển `done`, và chụp weather snapshot thật khi tạo đơn; bổ sung `usePreferenceStore`, `allergyMatcher.js`, nút gạt *"Ẩn món gây dị ứng của tôi"* trên `HomeView`, cảnh báo dị ứng trên `DrinkCard`/`DrinkDetailModal`, badge minh bạch trên `RecommendationBanner` và chọn `allergens` ở `PreferenceView`/`AdminMenuView`. Bằng chứng: `doc/specs/SPEC-01_allergy-hard-filter-and-feedback-loop.md`, PHPUnit **98 test / 422 assertion pass**, Pint 23/23 pass, `docker compose build site` (ESLint + build) pass ngày 2026-11-25.
 - [x] **UI-04 — Nâng cấp toàn diện giao diện, logo, typography & animation**: thay emoji 🧋 và favicon Vue cũ bằng logo vector SVG/ICO Smart Drink hoàn chỉnh (`AppLogo.vue`, `logo.svg`, `favicon.svg`, `favicon.ico` với cache-busting `?v=2`); sửa dứt điểm lỗi hiển thị tiếng Việt bằng bộ font **Plus Jakarta Sans** (tiêu đề/logo) và **Be Vietnam Pro** (nội dung/diacritics chuẩn xác 100%); bổ sung modal chi tiết món & lý do gợi ý AI `DrinkDetailModal.vue` khi bấm vào bất kỳ món nào (xem trọn vẹn tên, mô tả, lý do AI, tùy chọn đường/đá/ghi chú/số lượng); bổ sung animation chuyển trang trượt ngang trái/phải (`page-fade`), hiệu ứng slide-over mượt mà khi mở giỏ hàng `CartDrawer.vue` (`cart-slide` trượt từ mép phải kèm backdrop blur), drawer menu trượt trái (`navbar-drawer`), chuyển đổi danh mục đồ uống với hiệu ứng bậc thang (`staggered cascading wave 30ms`); tạo store `useRecommendationStore` lưu trữ bền vững gợi ý AI (chuyển trang/back lại không bị mất gợi ý); tự động cập nhật vị trí và thời tiết khi trình duyệt đã cấp quyền (silently query geolocation permissions); mở rộng lưới sản phẩm chính hiển thị tối thiểu 3–4 món/hàng trên desktop (`md:grid-cols-3 xl:grid-cols-4`); tích hợp thanh tìm kiếm món tức thì; nâng cấp thẻ món `DrinkCard.vue` (badge bán chạy flame, nhãn nhiệt độ, calo, hover zoom mượt); làm mới `WelcomeBanner.vue`, `RecommendationBanner.vue`, `AppNavbar.vue`, `LoginView.vue`, `RegisterView.vue`. Bằng chứng: `frontend/src/*`, `doc/UI_DESIGN_TEMPLATE.md`; Docker production build pass, kiểm tra live tại `https://drinks.hmmh.click`.
 - [x] **UI-03 — Sửa điều hướng responsive và màu chữ CTA**: nhánh `fix`; header mở sidebar trái chứa chức năng theo role, highlight nền/viền theo route, hỗ trợ Escape/focus và mobile 320px; dùng chung tại checkout, sửa CSS link không ghi đè chữ trắng nút đăng ký, bỏ toàn bộ mã UC khỏi giao diện. Bằng chứng: `AppNavbar.vue`, `AppLogo.vue`, `main.css`, 7 view và `doc/UI_DESIGN_TEMPLATE.md`; ngày 2026-10-02 Docker frontend lint/production build pass, smoke Chromium với API mock pass 9 trường hợp (guest/customer/admin × 320/390/1280px), `git diff --check` pass. Đã deploy production `https://drinks.hmmh.click` ngày 2026-10-02: homepage/JS/API HTTP 200, đủ 50 món, JS có sidebar mới. Sửa thêm virtual host backend Nginx (xóa default.conf từ image và dùng default_server) để API localhost/127.0.0.1 cùng hoạt động; `nginx -t` ở site/webserver và smoke cả 3 hostname pass. Không thay đổi dữ liệu DB.
 - [x] **DOC-05 — Gom tài liệu và hướng dẫn triển khai từ GitHub**: chuyển 16 tài liệu dự án vào `doc/`, thêm mục lục `doc/README.md`, README root và `DEPLOY.md` hướng dẫn clone, hai file môi trường, tạo APP_KEY bằng Docker, Cloudflare, khởi tạo menu/admin, tích hợp ngoài, kiểm tra/cập nhật và bảo toàn dữ liệu. Giữ hướng dẫn agent tại vị trí tự nhận diện và dữ liệu SQL/XLSX trong `database/`. Bằng chứng: ngày 2026-10-02 kiểm tra 31 liên kết Markdown nội bộ, code fence của 20 tài liệu, Compose `config --quiet` bằng env mẫu và `git diff --check` đều pass; chỉ thay đổi tài liệu, không chạy lại ứng dụng hoặc triển khai lên domain.
@@ -408,12 +412,12 @@ Khoảng trống test lớn nhất:
 - [ ] **ORDER-01 — Chốt và triển khai size đồ uống**
   - SPEC UC-05 yêu cầu chọn size nhưng schema/request/cart hiện không có `size` và giá phụ thu.
   - Acceptance: có quyết định sản phẩm (bỏ khỏi SPEC hoặc thêm enum/schema/price rule/API/UI/tests); tất cả nguồn được đồng bộ.
-- [ ] **PROFILE-01 — Đồng bộ implicit profile sau đơn hàng**
-  - FR1 nói cập nhật sau order/rating; hiện order mới không gọi `UserProfileTextService`, chỉ preference/rating gọi.
-  - Acceptance: chốt thời điểm (`store` hay khi `done`), dispatch sau commit, có test không tạo job/vector thừa.
-- [ ] **CONTEXT-01 — Ghi weather thật vào order context**
-  - Hiện `OrderController::store` luôn ghi weather/temperature `null` dù có lat/lon.
-  - Acceptance: tái dùng context service, fallback an toàn, snapshot một lần, test có/không có location.
+- [x] **PROFILE-01 — Đồng bộ implicit profile sau đơn hàng**
+  - Đã chốt đồng bộ khi đơn hàng chuyển sang trạng thái `done` (`OrderController::updateStatus()` + `DB::afterCommit`), loại đơn `cancelled` khỏi lịch sử `profile_text` và không dispatch job trùng khi nội dung không đổi.
+  - Bằng chứng: `OrderController`, `UserProfileTextService`, `AdminOrderTest::test_completing_order_syncs_implicit_user_profile_without_duplicate_jobs` (2026-11-25).
+- [x] **CONTEXT-01 — Ghi weather thật vào order context**
+  - `OrderController::store()` tái dùng `WeatherService` (trước DB transaction, fallback `null` an toàn khi thiếu tọa độ hoặc provider lỗi) và ghi `weather`, `temperature`, `weather_captured_at` theo timezone cấu hình.
+  - Bằng chứng: `OrderController`, `OrderTest::test_order_captures_real_weather_snapshot_when_coordinates_provided`, `OrderTest::test_order_still_succeeds_when_weather_provider_fails` (2026-11-25).
 - [ ] **UC-10B — Vận hành báo cáo hiệu quả gợi ý**
   - Endpoint/UI/query đã có nhưng chưa có log thật từ UC-04.
   - Acceptance: dữ liệu từ REC-05 hiển thị đúng; chốt conversion là “tạo order” hay chỉ order `done`; test theo quyết định.
@@ -440,13 +444,12 @@ Khoảng trống test lớn nhất:
 ## 12. Các lệch/rủi ro đã biết
 
 1. **Production cần secret ngoài Git:** deploy yêu cầu token Cloudflare/root `.env` và `APP_KEY` ổn định trong `backend/.env`; không có secret mặc định dùng được.
-2. **Quyền riêng tư profile embedding chưa chốt:** menu đã có 50/50 vector nhưng hồ sơ thật vẫn 0 vector; chưa gửi `profile_text` có thể chứa allergy note sang OpenAI khi chưa có quyết định đồng ý/tối thiểu hóa dữ liệu.
+2. **Backfill profile embedding người dùng hiện có:** `allergy_notes` đã được loại khỏi `profile_text` để bảo vệ quyền riêng tư và lọc cứng ở backend; cần chạy lại job/backfill `profile_embedding` cho các user thật hiện có trên production sau khi deploy.
 3. **Latency LLM phụ thuộc provider:** smoke live khoảng 5,4 giây; timeout riêng đã tăng lên 15 giây và hệ thống vẫn fallback khi lỗi/chậm.
 4. **Frontend UC-04 chưa có automated test:** backend có fake HTTP đầy đủ, nhưng banner mới hiện chỉ được kiểm tra bằng lint/build và cần Vitest/E2E.
 5. **Hiệu quả recommendation chưa nghiệm thu bằng dữ liệu vận hành:** log API đã có, nhưng báo cáo cần lượt gợi ý và đơn hàng thật để đối chiếu conversion.
-6. **FR1 chưa đủ:** profile text không tự sync ngay sau khi order thay đổi/hoàn tất.
-7. **Context chưa đủ:** order snapshot có vị trí nhưng weather/temperature luôn null.
-8. **Size bị thiếu:** UC-05 trong SPEC nhắc size nhưng DB/API/UI không có.
+6. **Migration SPEC-01 chưa áp dụng lên MySQL production đang chạy:** hai migration mới (`drinks.allergens` kèm backfill và `user_preferences.avoid_allergens`) đã pass trên SQLite test; cần `docker compose up -d --build app queue webserver site` khi triển khai thực tế để chạy `php artisan migrate`.
+7. **Size bị thiếu:** UC-05 trong SPEC nhắc size nhưng DB/API/UI không có.
 9. **Schema phải tiếp tục được đồng bộ:** mọi migration/model mới cần cập nhật `doc/database/DATABASE_SCHEMA.md` và `doc/database/tables/*.md` trong cùng task.
 10. **Frontend history mất phần sau trang 1:** API paginate nhưng UI không điều hướng trang.
 11. **Frontend không có automated tests:** chỉ có lint/build lịch sử.

@@ -1,5 +1,8 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
+import { usePreferenceStore } from '@/stores/preference'
+import { useRecommendationStore } from '@/stores/recommendation'
+import { resolveDefaultDrinkOptions } from '@/constants/drinkOptions'
 
 export const useCartStore = defineStore('cart', () => {
   const items = ref([])
@@ -11,14 +14,27 @@ export const useCartStore = defineStore('cart', () => {
   )
 
   function addItem(drink, options = {}) {
-    const sugar = options.sugar_level || '100'
-    const ice = options.ice_level || 'normal_ice'
+    const preferenceStore = usePreferenceStore()
+    const recStore = useRecommendationStore()
+    const defaults = resolveDefaultDrinkOptions(
+      drink,
+      preferenceStore.preference,
+      recStore.context?.temperature,
+    )
+
+    let serving_temperature = options.serving_temperature || defaults.serving_temperature
+    if (drink.temperature_type === 'hot') serving_temperature = 'hot'
+    if (drink.temperature_type === 'cold') serving_temperature = 'cold'
+
+    const sugar = options.sugar_level || defaults.sugar_level
+    const ice = serving_temperature === 'hot' ? 'no_ice' : options.ice_level || defaults.ice_level
     const note = options.note || ''
     const qty = Math.max(1, Number(options.quantity) || 1)
 
     const existing = items.value.find(
       (item) =>
         item.drink_id === drink.id &&
+        item.serving_temperature === serving_temperature &&
         item.sugar_level === sugar &&
         item.ice_level === ice &&
         item.note === note,
@@ -32,9 +48,11 @@ export const useCartStore = defineStore('cart', () => {
       drink_id: drink.id,
       name: drink.name,
       category: drink.category,
+      temperature_type: drink.temperature_type || 'cold',
       image_url: drink.image_url || null,
       price: Number(drink.price),
       quantity: qty,
+      serving_temperature,
       sugar_level: sugar,
       ice_level: ice,
       note,
