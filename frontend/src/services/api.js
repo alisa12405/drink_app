@@ -47,6 +47,7 @@ export const drinksApi = {
 export const recommendationsApi = {
   context: (params) => apiClient.get('/recommendation-context', { params }),
   list: (params) => apiClient.get('/recommendations', { params }),
+  trackEvent: (logId, payload) => apiClient.post(`/recommendations/${logId}/events`, payload),
 }
 
 export const notificationsApi = {
@@ -103,6 +104,7 @@ export const adminReportsApi = {
   bestSellingDrinks: (params) => apiClient.get('/admin/reports/best-selling-drinks', { params }),
   recommendationEffectiveness: (params) =>
     apiClient.get('/admin/reports/recommendation-effectiveness', { params }),
+  abComparison: (params) => apiClient.get('/admin/reports/ab-comparison', { params }),
 }
 
 export default apiClient

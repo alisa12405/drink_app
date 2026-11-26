@@ -1,6 +1,6 @@
 # SPEC-03: Khung Thực nghiệm Đánh giá Mô hình Offline & A/B Testing Trực tuyến
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE` *(Đã triển khai & kiểm chứng thực nghiệm ngày 2026-11-26)*  
 > **Mức ưu tiên:** `P0 — Bắt buộc để đạt điểm xuất sắc phần Nghiên cứu & Thực nghiệm`  
 > **Phụ thuộc:** [SPEC-01](SPEC-01_allergy-hard-filter-and-feedback-loop.md), [SPEC-02](SPEC-02_hybrid-multi-signal-and-cold-start.md)  
 > **Giá trị khi bảo vệ đồ án:** Cung cấp bằng chứng khoa học định lượng trả lời câu hỏi kinh điển của hội đồng: *"Làm sao chứng minh hệ thống Hybrid + LLM Re-rank tốt hơn cách lọc thông thường hoặc Best-Seller?"*
@@ -144,7 +144,35 @@ Theo dõi CTR và Add-to-Cart thực tế (không chỉ dừng ở Conversion 24
 
 ---
 
-## 8. Câu hỏi mở cần chốt trước khi lập trình
+## 8. Quyết định đã chốt
 
-1. **Dữ liệu đánh giá Offline:** Bạn muốn dùng kịch bản sinh tập benchmark giả lập có quy luật hành vi (tách riêng trong seeder đánh giá, không ảnh hưởng DB production) kết hợp với log sử dụng thật từ bạn bè/nhóm test trong 1–2 tuần trước khi bảo vệ không?
-2. **Định nghĩa Conversion chính thức:** Khi tính `conversion_rate` trong báo cáo, chốt chỉ tính đơn hàng `done` (chính xác doanh thu) hay tính mọi đơn khác `cancelled`? *(Khuyến nghị: tính đơn không bị hủy cho `order_conversion_rate` và thêm cột riêng `completed_conversion_rate` cho đơn `done`).*
+1. **Dữ liệu đánh giá Offline (Đã chốt = Có):** Bổ sung `EvaluationBenchmarkSeeder` (50 benchmark users thuộc 6 persona có quy luật hành vi & 2 persona dị ứng, 750 đơn hàng `done`, 450 ratings, tách biệt qua email benchmark) và hỗ trợ cờ `--source=all|real|benchmark` trong `recommendations:evaluate`.
+2. **Định nghĩa Conversion chính thức (Đã chốt = Theo khuyến nghị):** Tách rõ **`order_conversion_rate`** (mọi đơn hàng chưa bị hủy: `status != 'cancelled'`) và **`completed_conversion_rate`** (chỉ các đơn đã hoàn tất: `status = 'done'`) trong cả `/api/admin/reports/ab-comparison` và `/api/admin/reports/recommendation-effectiveness`.
+
+---
+
+## 9. Bằng chứng Thực nghiệm & Kiểm thử (Empirical Defense Data)
+
+### 9.1. Kết quả Benchmark Offline 5 Chiến lược (`K = 5`, Temporal Split 80/20, Zero Data Leakage)
+
+Chạy thực tế ngày `2026-11-26` trên tập dữ liệu benchmark (`50` users, `600` đơn Train / `150` phiên Test, `50` món có đủ vector OpenAI `text-embedding-3-small`, `M5` chạy `gpt-4o-mini` thật trên mẫu ngẫu nhiên xác định `30` phiên với `seed=42`, báo cáo lưu tại [`offline_benchmark_report.md`](../experiments/offline_benchmark_report.md) và [`offline_benchmark_report.json`](../experiments/offline_benchmark_report.json)):
+
+| Mô hình | Cases | HR@5 | P@5 | R@5 | NDCG@5 | MRR | ILD@5 | Coverage | Allergy Viol. | Latency p50/p95 | Est. Cost/1k |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| M1: Global Popularity | 150 | 0.2733 | 0.0627 | 0.1867 | 0.1271 | 0.1330 | 0.3877 | 10.00% | 30.00% | 1.00 / 1.17 ms | $0.0000 |
+| M2: Rule-based Context | 150 | 0.3933 | 0.0987 | 0.3167 | 0.2174 | 0.2102 | 0.3800 | 34.00% | 30.00% | 1.03 / 1.28 ms | $0.0000 |
+| M3: Semantic Only | 150 | 0.4200 | 0.0893 | 0.2767 | 0.1800 | 0.1876 | 0.2770 | 82.00% | 0.00% | 19.98 / 21.21 ms | $0.0000 |
+| M4: Hybrid Multi-Signal | 150 | 0.4667 | 0.1213 | 0.3500 | 0.2547 | 0.2663 | 0.3651 | 92.00% | 0.00% | 1138.57 / 1265.07 ms | $0.0000 |
+| M5: Hybrid + LLM Re-rank | 30* | 0.6333 | 0.1400 | 0.4500 | 0.3016 | 0.3061 | 0.3737 | 82.00% | 0.00% | 7063.91 / 8773.97 ms | $0.4346 |
+
+**Nhận xét định lượng chính phục vụ bảo vệ đồ án:**
+- **Chất lượng xếp hạng tăng tịnh tiến rõ rệt:** `M4 (Hybrid)` đạt `HR@5 = 0.4667` (+70.8% so với `M1`) và `NDCG@5 = 0.2547` (+100.4% so với `M1`, +41.5% so với `M3`); khi kết hợp tầng tái xếp hạng ngữ cảnh `M5 (Hybrid + LLM)` đạt `HR@5 = 0.6333` và `NDCG@5 = 0.3016` (+137.3% so với `M1`).
+- **Độ đa dạng & Độ phủ thực đơn:** `M1 (Popular)` chỉ bao phủ `10.00%` menu (5/50 món) và `M3 (Semantic Only)` bị suy giảm độ đa dạng (`ILD@5 = 0.2770`) do gom các món cùng cụm. `M4` với MMR + Category Cap (`<= 3`) nâng `ILD@5` lên `0.3651` (+31.8% so với `M3`) và phủ tới `92.00%` thực đơn (`46/50` món).
+- **An toàn dị ứng tuyệt đối:** `M1`/`M2` vi phạm dị ứng tới `30.00%` các phiên test (vì bỏ qua lớp lọc cứng), trong khi `M3`/`M4`/`M5` giữ vững **`0.00%`** vi phạm.
+- **Chi phí thực tế:** `M5` gọi `gpt-4o-mini` thật trên 30 phiên tiêu thụ `36,776` prompt tokens + `12,535` completion tokens (tổng **`$0.013039`**, tương đương **`$0.4346` / 1.000 lượt gợi ý**), `0` lỗi API.
+
+### 9.2. Kết quả Kiểm thử Tự động (2026-11-26)
+
+- **Backend PHPUnit (SQLite in-memory):** `124 tests, 1,306 assertions — 0 failures` (gồm `RankingMetricsTest`, `ExperimentBucketerTest`, `RecommendationEventTest`, `EvaluateCommandTest`, `ReportTest` và toàn bộ suite SPEC-01/SPEC-02/Core).
+- **Code Style (`Laravel Pint --test`):** `PASS` 23/23 file PHP thuộc SPEC-03.
+- **Frontend (`oxlint` + `eslint` + `vite build`):** `PASS` (`0 warnings`, `0 errors` trên 40 file, bundle production build thành công).

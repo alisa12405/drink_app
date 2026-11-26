@@ -32,7 +32,11 @@ class RecommendationReranker
      * @param  array<string, mixed>  $context
      * @param  array<int, string>  $tasteTags
      * @param  array<string, mixed>  $extra
-     * @return array{summary: string, recommendations: array<int, array{drink_id: int, explanation: string}>}|null
+     * @return array{
+     *     summary: string,
+     *     recommendations: array<int, array{drink_id: int, explanation: string}>,
+     *     usage: array{llm_latency_ms: int, prompt_tokens: int|null, completion_tokens: int|null, estimated_cost_usd: float|null}
+     * }|null
      */
     public function rerank(
         array $candidates,
@@ -84,6 +88,8 @@ class RecommendationReranker
             'Không đưa tuyên bố an toàn y tế tuyệt đối.',
         ]);
 
+        $llmStart = hrtime(true);
+
         try {
             $response = Http::baseUrl(rtrim((string) config('services.openai.base_url'), '/'))
                 ->withToken($key)
@@ -132,7 +138,29 @@ class RecommendationReranker
             throw $exception;
         }
 
-        $text = $this->outputText($response->json());
+        $llmLatencyMs = max(0, (int) round((hrtime(true) - $llmStart) / 1_000_000));
+        $payload = $response->json();
+        $usage = is_array($payload) && is_array($payload['usage'] ?? null) ? $payload['usage'] : [];
+
+        $promptTokens = is_numeric($usage['input_tokens'] ?? null)
+            ? (int) $usage['input_tokens']
+            : (is_numeric($usage['prompt_tokens'] ?? null) ? (int) $usage['prompt_tokens'] : null);
+        $completionTokens = is_numeric($usage['output_tokens'] ?? null)
+            ? (int) $usage['output_tokens']
+            : (is_numeric($usage['completion_tokens'] ?? null) ? (int) $usage['completion_tokens'] : null);
+
+        $estimatedCostUsd = null;
+        if ($promptTokens !== null || $completionTokens !== null) {
+            $inputRate = (float) config('recommendation.llm_pricing.input_per_1m_usd', 0.15);
+            $outputRate = (float) config('recommendation.llm_pricing.output_per_1m_usd', 0.60);
+            $estimatedCostUsd = round(
+                ((($promptTokens ?? 0) / 1_000_000) * $inputRate)
+                + ((($completionTokens ?? 0) / 1_000_000) * $outputRate),
+                6,
+            );
+        }
+
+        $text = $this->outputText(is_array($payload) ? $payload : []);
         $decoded = json_decode($text, true);
         if (! is_array($decoded) || ! is_array($decoded['recommendations'] ?? null) || ! is_string($decoded['summary'] ?? null)) {
             throw new RuntimeException('OpenAI returned an invalid recommendation payload.');
@@ -141,6 +169,12 @@ class RecommendationReranker
         return [
             'summary' => mb_substr(trim($decoded['summary']), 0, 550),
             'recommendations' => $decoded['recommendations'],
+            'usage' => [
+                'llm_latency_ms' => $llmLatencyMs,
+                'prompt_tokens' => $promptTokens,
+                'completion_tokens' => $completionTokens,
+                'estimated_cost_usd' => $estimatedCostUsd,
+            ],
         ];
     }
 

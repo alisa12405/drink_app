@@ -10,11 +10,18 @@ Ghi log mỗi lượt gợi ý được sinh ra: ngữ cảnh lúc đó, danh s�
 |---|---|---|---|---|---|
 | `id` | BIGINT UNSIGNED | NO | AUTO_INCREMENT | PK | Khoá chính |
 | `user_id` | BIGINT UNSIGNED | NO | | FK → `users.id`, INDEX | User nhận gợi ý |
+| `strategy` | VARCHAR(50) | YES | NULL | INDEX | Chiến lược sinh gợi ý (`popular`, `rule_based`, `semantic_only`, `hybrid`, `hybrid_llm`, `semantic_fallback`, `profile_rule_fallback`, `popular_fallback`) |
+| `experiment_variant` | VARCHAR(50) | YES | NULL | INDEX | Nhóm thực nghiệm A/B (`control_rule`, `treatment_hybrid`, `treatment_hybrid_llm`, `admin_override`, hoặc `NULL`) |
 | `context_snapshot` | JSON | YES | NULL | | Ngữ cảnh tại thời điểm gợi ý: `{hour, weather, temperature}` |
-| `candidate_drink_ids` | JSON | YES | NULL | | Mảng ID món sau pre-filter + cosine similarity (top 10 — bước 5 mục 2.4) |
-| `final_ranked_ids` | JSON | YES | NULL | | Mảng ID món sau khi LLM re-rank (top 5 — bước 6 mục 2.4) |
+| `candidate_drink_ids` | JSON | YES | NULL | | Mảng ID món sau pre-filter + scoring + MMR (top 10) |
+| `final_ranked_ids` | JSON | YES | NULL | | Mảng ID món sau khi LLM re-rank (top 5) |
 | `score_breakdown` | JSON | YES | NULL | | Chi tiết điểm 4 tín hiệu (`semantic`, `collaborative`, `context_popularity`, `rating`) + `penalty` của Top-10 ứng viên (SPEC-02) |
 | `llm_explanation` | TEXT | YES | NULL | | Giải thích do LLM sinh ra |
+| `latency_ms` | INT UNSIGNED | YES | NULL | | Tổng thời gian xử lý pipeline gợi ý (ms) |
+| `llm_latency_ms` | INT UNSIGNED | YES | NULL | | Thời gian gọi OpenAI Responses API riêng lẻ (ms) |
+| `prompt_tokens` | INT UNSIGNED | YES | NULL | | Số token đầu vào LLM |
+| `completion_tokens` | INT UNSIGNED | YES | NULL | | Số token đầu ra LLM |
+| `estimated_cost_usd` | DECIMAL(10,6) | YES | NULL | | Chi phí API ước tính cho lượt gọi (USD) |
 | `created_at` | TIMESTAMP | YES | NULL | INDEX | Thời điểm sinh gợi ý |
 
 > Bảng này **không có cột `updated_at`** — đây là bảng log mang tính append-only/immutable, một bản ghi chỉ được tạo, không bao giờ sửa (đúng theo mô tả SPEC mục 2.2, chỉ liệt kê `created_at`).
@@ -30,6 +37,7 @@ Ghi log mỗi lượt gợi ý được sinh ra: ngữ cảnh lúc đó, danh s�
 | Quan hệ | Bảng liên quan | Loại |
 |---|---|---|
 | `belongsTo` | `users` | N – 1 |
+| `hasMany` | `recommendation_events` | 1 – N |
 
 ## Business rules liên quan
 

@@ -35,6 +35,7 @@ const {
   recommendations,
   meta,
   occasion,
+  strategyOverride,
   isContextLoading,
   isLoading,
   isLocating,
@@ -44,24 +45,38 @@ const {
   cooldownSeconds,
 } = storeToRefs(recStore)
 
+const isAdmin = computed(() => auth.user?.role === 'admin')
 const now = ref(new Date())
 const showAuthModal = ref(false)
 const showPreferenceModal = ref(false)
 const selectedItem = ref(null)
+const selectedRank = ref(1)
 const isDetailOpen = ref(false)
 let clockTimer
 
-function openDetail(item) {
+function openDetail(item, itemIndex) {
+  const rank = item.rank ?? itemIndex + 1
   selectedItem.value = item
+  selectedRank.value = rank
   isDetailOpen.value = true
+  recStore.trackEvent(item.drink?.id, 'click', rank)
 }
 
 function closeDetail() {
   isDetailOpen.value = false
 }
 
+function addCardToCart(item, itemIndex) {
+  const rank = item.rank ?? itemIndex + 1
+  cart.addItem(item.drink)
+  recStore.trackEvent(item.drink?.id, 'add_to_cart', rank)
+}
+
 function handleAddFromDetail(payload) {
   cart.addItem(payload.drink, payload.options)
+  if (Number(payload.drink?.id) === Number(selectedItem.value?.drink?.id)) {
+    recStore.trackEvent(payload.drink?.id, 'add_to_cart', selectedRank.value)
+  }
 }
 
 const displayedTime = computed(() =>
@@ -274,6 +289,19 @@ onBeforeUnmount(() => {
           <option value="thư giãn">☕ Thư giãn</option>
           <option value="gặp gỡ bạn bè">👥 Gặp gỡ bạn bè</option>
         </select>
+        <select
+          v-if="isAdmin"
+          v-model="strategyOverride"
+          class="h-10 rounded-xl border border-amber-300/80 bg-amber-50/70 px-3 text-xs font-semibold text-amber-900 outline-hidden focus:border-primary focus:ring-2 focus:ring-primary/20 shadow-2xs"
+          aria-label="Chiến lược AI (Demo)"
+        >
+          <option value="">🧪 Chiến lược: Mặc định</option>
+          <option value="popular">M1: Phổ biến toàn quán</option>
+          <option value="rule">M2: Rule-based ngữ cảnh</option>
+          <option value="semantic">M3: Semantic Embedding</option>
+          <option value="hybrid">M4: Hybrid đa tín hiệu</option>
+          <option value="hybrid_llm">M5: Hybrid + LLM Re-rank</option>
+        </select>
         <button
           type="button"
           class="h-10 rounded-xl border border-border bg-card px-3.5 text-xs font-semibold text-muted-foreground hover:text-primary hover:border-primary/40 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-60 shadow-2xs"
@@ -358,6 +386,12 @@ onBeforeUnmount(() => {
             <ShieldCheck :size="12" />
             Đã tự động loại trừ {{ meta.filter_summary.removed_by_allergy }} món theo lưu ý dị ứng của bạn
           </span>
+          <span
+            v-if="isAdmin && meta?.strategy"
+            class="inline-flex items-center gap-1 text-[10px] font-mono font-semibold rounded-full bg-muted border border-border px-2.5 py-0.5 text-muted-foreground"
+          >
+            {{ meta.strategy }}<template v-if="meta.experiment_variant"> · {{ meta.experiment_variant }}</template><template v-if="meta.latency_ms !== null && meta.latency_ms !== undefined"> · {{ meta.latency_ms }}ms</template>
+          </span>
           <span class="text-xs text-muted-foreground font-semibold">Gợi ý từ nhân viên quán</span>
         </div>
         <p class="text-xs sm:text-sm leading-relaxed text-foreground">{{ meta?.reason_summary }}</p>
@@ -372,8 +406,8 @@ onBeforeUnmount(() => {
           tabindex="0"
           role="button"
           :aria-label="`Xem chi tiết và lý do gợi ý món ${item.drink.name}`"
-          @click="openDetail(item)"
-          @keydown.enter="openDetail(item)"
+          @click="openDetail(item, itemIndex)"
+          @keydown.enter="openDetail(item, itemIndex)"
         >
           <!-- Ranking Badge -->
           <div class="absolute top-2.5 left-2.5 z-10">
@@ -437,7 +471,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="w-full h-8 rounded-xl bg-secondary text-secondary-foreground text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-primary hover:text-primary-foreground active:scale-95 transition-all duration-200 shadow-2xs cursor-pointer"
-            @click.stop="cart.addItem(item.drink)"
+            @click.stop="addCardToCart(item, itemIndex)"
           >
             <Plus :size="13" />
             <span>Thêm vào giỏ</span>

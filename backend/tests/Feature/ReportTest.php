@@ -187,11 +187,44 @@ class ReportTest extends TestCase
         ]);
         $this->setLogCreatedAt($secondLog, now()->subHours(5));
 
+        // Log thứ 3 cho đơn hoàn tất (done) -> tính vào cả conversion_rate lẫn completed_conversion_rate.
+        $doneLog = RecommendationLog::query()->create([
+            'user_id' => $user->id,
+            'final_ranked_ids' => [$drinkA->id],
+        ]);
+        $this->setLogCreatedAt($doneLog, now()->subHours(4));
+        $this->createOrderWithItem(
+            $drinkA,
+            1,
+            35000,
+            OrderStatus::Done,
+            user: $user,
+            createdAt: now()->subHours(3),
+        );
+
+        // Log thứ 4 có đơn bị huỷ (cancelled) -> KHÔNG tính là chuyển đổi.
+        $cancelledLog = RecommendationLog::query()->create([
+            'user_id' => $user->id,
+            'final_ranked_ids' => [$drinkA->id],
+        ]);
+        $this->setLogCreatedAt($cancelledLog, now()->subDays(2));
+        $this->createOrderWithItem(
+            $drinkA,
+            1,
+            35000,
+            OrderStatus::Cancelled,
+            user: $user,
+            createdAt: now()->subDays(2)->addHour(),
+        );
+
         $this->getJson('/api/admin/reports/recommendation-effectiveness')
             ->assertOk()
-            ->assertJsonPath('data.total_recommendations', 2)
-            ->assertJsonPath('data.converted_recommendations', 1)
+            ->assertJsonPath('data.total_recommendations', 4)
+            ->assertJsonPath('data.converted_recommendations', 2)
             ->assertJsonPath('data.conversion_rate', 50)
+            ->assertJsonPath('data.completed_recommendations', 1)
+            ->assertJsonPath('data.completed_conversion_rate', 25)
+            ->assertJsonPath('data.conversion_by_position.0', 1)
             ->assertJsonPath('data.conversion_by_position.1', 1);
     }
 

@@ -33,6 +33,8 @@ Route::post('orders', [OrderController::class, 'store'])
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('recommendations', [RecommendationController::class, 'index'])
         ->middleware('throttle:recommendations');
+    Route::post('recommendations/{recommendationLog}/events', [RecommendationController::class, 'storeEvent'])
+        ->middleware('throttle:60,1');
 
     Route::get('notifications', [NotificationController::class, 'index']);
     Route::patch('notifications/read-all', [NotificationController::class, 'markAllAsRead']);
@@ -67,4 +69,5 @@ Route::middleware(['auth:sanctum', 'active', 'role:admin'])->prefix('admin')->gr
 
     Route::get('reports/best-selling-drinks', [ReportController::class, 'bestSellingDrinks']);
     Route::get('reports/recommendation-effectiveness', [ReportController::class, 'recommendationEffectiveness']);
+    Route::get('reports/ab-comparison', [ReportController::class, 'abComparison']);
 });

@@ -13,6 +13,7 @@
 7. [recommendation_logs](#7-recommendation_logs)
 8. [notifications](#8-notifications)
 9. [drink_similarities](#9-drink_similarities)
+10. [recommendation_events](#10-recommendation_events)
 
 ---
 
@@ -264,11 +265,18 @@ Ràng buộc: UNIQUE `(user_id, order_id, drink_id)`.
 |---|---|---|---|---|
 | `id` | BIGINT UNSIGNED (PK, AI) | NO | | Khoá chính |
 | `user_id` | BIGINT UNSIGNED (FK → users.id) | NO | | User nhận gợi ý |
+| `strategy` | VARCHAR(50) | YES | NULL | Chiến lược sinh gợi ý (`popular`, `rule_based`, `semantic_only`, `hybrid`, `hybrid_llm`, fallback...) |
+| `experiment_variant` | VARCHAR(50) | YES | NULL | Nhóm A/B test (`control_rule`, `treatment_hybrid`, `treatment_hybrid_llm`, `admin_override`) |
 | `context_snapshot` | JSON | YES | NULL | Ngữ cảnh tại thời điểm gợi ý |
-| `candidate_drink_ids` | JSON | YES | NULL | Top 10 ID sau pre-filter + cosine similarity |
+| `candidate_drink_ids` | JSON | YES | NULL | Top 10 ID sau pre-filter + scoring + MMR |
 | `final_ranked_ids` | JSON | YES | NULL | Top 5 ID sau khi LLM re-rank |
 | `score_breakdown` | JSON | YES | NULL | Điểm chi tiết 4 tín hiệu (`semantic`, `collaborative`, `context_popularity`, `rating`) và `penalty` cho Top 10 ứng viên (SPEC-02) |
 | `llm_explanation` | TEXT | YES | NULL | Giải thích của LLM (có thể là văn bản tổng hợp hoặc chuỗi JSON `{drink_id: explanation}` nếu cần giải thích riêng từng món) |
+| `latency_ms` | INT UNSIGNED | YES | NULL | Tổng thời gian xử lý pipeline (ms) |
+| `llm_latency_ms` | INT UNSIGNED | YES | NULL | Thời gian phản hồi OpenAI riêng lẻ (ms) |
+| `prompt_tokens` | INT UNSIGNED | YES | NULL | Số token đầu vào LLM |
+| `completion_tokens` | INT UNSIGNED | YES | NULL | Số token đầu ra LLM |
+| `estimated_cost_usd` | DECIMAL(10,6) | YES | NULL | Chi phí ước tính cho lượt gọi (USD) |
 | `created_at` | TIMESTAMP | YES | NULL | Bảng log immutable, không có `updated_at` |
 
 **Dữ liệu mẫu**:
@@ -349,3 +357,26 @@ Ràng buộc & Index:
 Ràng buộc & Index:
 - `UNIQUE (drink_id, similar_drink_id)`
 - `INDEX (drink_id, score)`
+
+---
+
+## 10. `recommendation_events`
+
+**Mục đích**: Theo dõi tương tác thực tế (`click`, `add_to_cart`) của người dùng trên danh sách Top 5 gợi ý để tính CTR và Add-to-Cart Rate cho khung A/B Testing (SPEC-03).
+
+**Cấu trúc bảng**:
+
+| Cột | Kiểu | Null | Default | Mô tả |
+|---|---|---|---|---|
+| `id` | BIGINT UNSIGNED (PK, AI) | NO | | Khoá chính |
+| `recommendation_log_id` | BIGINT UNSIGNED (FK → recommendation_logs.id, CASCADE) | NO | | Phiên gợi ý |
+| `user_id` | BIGINT UNSIGNED (FK → users.id, CASCADE) | NO | | Người dùng tương tác |
+| `drink_id` | BIGINT UNSIGNED (FK → drinks.id, CASCADE) | NO | | Món được chọn |
+| `event_type` | VARCHAR(30) | NO | | `click` hoặc `add_to_cart` |
+| `rank_position` | TINYINT UNSIGNED | NO | | Vị trí món trong Top 5 (`1..5`) |
+| `created_at` | TIMESTAMP | YES | NULL | Thời điểm tương tác (append-only) |
+
+Ràng buộc & Index:
+- `UNIQUE rec_events_idempotent_unique (recommendation_log_id, user_id, drink_id, event_type)`
+- `INDEX rec_events_log_type_index (recommendation_log_id, event_type)`
+- `INDEX (created_at)`

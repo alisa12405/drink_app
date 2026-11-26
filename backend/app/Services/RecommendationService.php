@@ -2,14 +2,18 @@
 
 namespace App\Services;
 
+use App\Enums\OrderStatus;
 use App\Enums\TemperatureType;
 use App\Models\Drink;
 use App\Models\RecommendationLog;
 use App\Models\User;
 use App\Models\UserPreference;
+use App\Services\Recommendation\ContextPopularityService;
 use App\Services\Recommendation\DiversityRanker;
+use App\Services\Recommendation\ExperimentBucketer;
 use App\Services\Recommendation\HybridScoringService;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -22,6 +26,9 @@ class RecommendationService
         private readonly DrinkAllergyFilterService $allergyFilterService,
         private readonly HybridScoringService $hybridScoringService,
         private readonly DiversityRanker $diversityRanker,
+        private readonly ContextPopularityService $contextPopularityService,
+        private readonly EmbeddingService $embeddingService,
+        private readonly ExperimentBucketer $experimentBucketer,
     ) {}
 
     /**
@@ -65,13 +72,15 @@ class RecommendationService
         ?float $lat = null,
         ?float $lon = null,
         ?string $occasion = null,
+        ?string $strategyOverride = null,
     ): array {
+        $startedAt = hrtime(true);
         $context = $this->context($lat, $lon);
         $context['occasion'] = $occasion;
 
         $allDrinks = Drink::query()->available()->orderBy('id')->get();
         if ($allDrinks->isEmpty()) {
-            return $this->emptyResult($context);
+            return $this->emptyResult($context, $this->elapsedMs($startedAt));
         }
 
         $preference = $user->preference()->first();
@@ -88,10 +97,14 @@ class RecommendationService
             ];
             $context['filter_summary'] = $filterSummary;
 
-            return $this->allergyFilteredEmptyResult($context, $filterSummary);
+            return $this->allergyFilteredEmptyResult($context, $filterSummary, $this->elapsedMs($startedAt));
         }
 
-        $drinks = $this->temperatureCandidates($safeDrinks, $context['temperature']);
+        [$forcedStrategy, $experimentVariant] = $this->resolveStrategyAndVariant($user, $strategyOverride);
+
+        $drinks = $forcedStrategy === 'popular'
+            ? $safeDrinks
+            : $this->temperatureCandidates($safeDrinks, $context['temperature']);
         $removedByTemperature = $safeDrinks->count() - $drinks->count();
         $filterSummary = [
             'total_available' => $allDrinks->count(),
@@ -104,47 +117,72 @@ class RecommendationService
         $profileVector = $preference?->profile_embedding ?? [];
         $hasSemanticRanking = $this->hasUsableSemanticData($profileVector, $drinks);
 
-        $scored = $this->hybridScoringService->scoreCandidates(
-            $user,
-            $preference,
-            $drinks,
-            $context,
-            $hasSemanticRanking,
-        );
-        $userTier = $scored['user_tier'];
-        $weights = $scored['weights'];
-        $candidates = $this->diversityRanker->select($scored['candidates']);
-        $context['user_tier'] = $userTier;
-
-        $strategy = $hasSemanticRanking
-            ? 'semantic_fallback'
-            : ($preference === null ? 'popular_fallback' : 'profile_rule_fallback');
-        $llmRanked = null;
-        $weatherProfile = $this->describeTemperature($context['temperature']);
-
-        try {
-            $llmRanked = $this->reranker->rerank(
-                $candidates->all(),
+        if (in_array($forcedStrategy, ['popular', 'rule_based', 'semantic_only'], true)) {
+            $candidates = match ($forcedStrategy) {
+                'popular' => $this->scorePopularCandidates($drinks, $context),
+                'rule_based' => $this->scoreRuleCandidates($drinks, $preference, $context),
+                'semantic_only' => $this->scoreSemanticCandidates($drinks, $preference, $profileVector, $hasSemanticRanking),
+            };
+            $userTier = null;
+            $weights = null;
+            $strategy = $forcedStrategy;
+            $llmRanked = null;
+            $isFallback = false;
+        } else {
+            $scored = $this->hybridScoringService->scoreCandidates(
+                $user,
+                $preference,
+                $drinks,
                 $context,
-                array_values(array_filter($preference?->taste_tags ?? [])),
-                [
-                    'sugar_level_default' => $preference?->sugar_level_default?->value,
-                    'removed_by_allergy' => $removedByAllergy,
-                    'weather_feeling' => $weatherProfile['feeling'] ?? null,
-                    'weather_guidance' => $weatherProfile['guidance'] ?? null,
-                ],
+                $hasSemanticRanking,
             );
-        } catch (Throwable $exception) {
-            Log::warning('Recommendation rerank failed; fallback used.', [
-                'exception' => $exception::class,
-                'candidate_count' => $candidates->count(),
-            ]);
+            $userTier = $scored['user_tier'];
+            $weights = $scored['weights'];
+            $candidates = $this->diversityRanker->select($scored['candidates']);
+            $context['user_tier'] = $userTier;
+
+            if ($forcedStrategy === 'hybrid') {
+                $strategy = 'hybrid';
+                $llmRanked = null;
+                $isFallback = false;
+            } else {
+                $strategy = $forcedStrategy === 'hybrid_llm'
+                    ? 'hybrid'
+                    : ($hasSemanticRanking
+                        ? 'semantic_fallback'
+                        : ($preference === null ? 'popular_fallback' : 'profile_rule_fallback'));
+                $llmRanked = null;
+                $weatherProfile = $this->describeTemperature($context['temperature']);
+
+                try {
+                    $llmRanked = $this->reranker->rerank(
+                        $candidates->all(),
+                        $context,
+                        array_values(array_filter($preference?->taste_tags ?? [])),
+                        [
+                            'sugar_level_default' => $preference?->sugar_level_default?->value,
+                            'removed_by_allergy' => $removedByAllergy,
+                            'weather_feeling' => $weatherProfile['feeling'] ?? null,
+                            'weather_guidance' => $weatherProfile['guidance'] ?? null,
+                        ],
+                    );
+                } catch (Throwable $exception) {
+                    Log::warning('Recommendation rerank failed; fallback used.', [
+                        'exception' => $exception::class,
+                        'candidate_count' => $candidates->count(),
+                    ]);
+                }
+
+                if ($llmRanked !== null) {
+                    $strategy = 'hybrid_llm';
+                    $isFallback = false;
+                } else {
+                    $isFallback = true;
+                }
+            }
         }
 
         [$rankedCandidates, $explanations] = $this->finalRanking($candidates, $llmRanked['recommendations'] ?? null, $context);
-        if ($llmRanked !== null) {
-            $strategy = 'hybrid_llm';
-        }
 
         $recommendations = $rankedCandidates->values()->map(
             fn (array $candidate, int $index): array => [
@@ -156,29 +194,214 @@ class RecommendationService
             ],
         )->all();
 
+        $latencyMs = $this->elapsedMs($startedAt);
+        $usage = is_array($llmRanked['usage'] ?? null) ? $llmRanked['usage'] : [];
+        $telemetry = [
+            'strategy' => $strategy,
+            'experiment_variant' => $experimentVariant,
+            'latency_ms' => $latencyMs,
+            'llm_latency_ms' => $usage['llm_latency_ms'] ?? null,
+            'prompt_tokens' => $usage['prompt_tokens'] ?? null,
+            'completion_tokens' => $usage['completion_tokens'] ?? null,
+            'estimated_cost_usd' => $usage['estimated_cost_usd'] ?? null,
+        ];
+
         $logId = $this->writeLog(
             $user,
             $context,
             $candidates,
             $rankedCandidates,
             $llmRanked === null ? null : $explanations,
+            $telemetry,
         );
 
         return [
             'recommendations' => $recommendations,
             'meta' => [
                 'strategy' => $strategy,
+                'experiment_variant' => $experimentVariant,
                 'user_tier' => $userTier,
                 'weights' => $weights,
-                'fallback' => $strategy !== 'hybrid_llm',
+                'fallback' => $isFallback,
                 'context' => $context,
                 'filter_summary' => $filterSummary,
                 'recommendation_log_id' => $logId,
+                'latency_ms' => $latencyMs,
+                'llm_latency_ms' => $telemetry['llm_latency_ms'],
+                'prompt_tokens' => $telemetry['prompt_tokens'],
+                'completion_tokens' => $telemetry['completion_tokens'],
+                'estimated_cost_usd' => $telemetry['estimated_cost_usd'],
                 'reason_summary' => $llmRanked !== null && $llmRanked['summary'] !== ''
                     ? $llmRanked['summary']
-                    : $this->reasonSummary($context, $preference),
+                    : $this->reasonSummary($context, $preference, $strategy),
             ],
         ];
+    }
+
+    /**
+     * @return array{0: string|null, 1: string|null}
+     */
+    private function resolveStrategyAndVariant(User $user, ?string $strategyOverride): array
+    {
+        if ($strategyOverride !== null && $strategyOverride !== '') {
+            $normalized = match ($strategyOverride) {
+                'rule' => 'rule_based',
+                'semantic' => 'semantic_only',
+                'popular', 'hybrid', 'hybrid_llm' => $strategyOverride,
+                default => null,
+            };
+
+            if ($normalized !== null) {
+                return [$normalized, 'admin_override'];
+            }
+        }
+
+        if ($this->experimentBucketer->isEnabled()) {
+            $variant = $this->experimentBucketer->resolveVariant($user);
+            if ($variant !== null) {
+                return [$this->experimentBucketer->strategyForVariant($variant), $variant];
+            }
+        }
+
+        return [null, null];
+    }
+
+    /**
+     * M1: Global popularity baseline (on allergy-safe menu for online safety).
+     *
+     * @param  Collection<int, Drink>  $drinks
+     * @param  array<string, mixed>  $context
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function scorePopularCandidates(Collection $drinks, array $context): Collection
+    {
+        $quantities = DB::table('order_items')
+            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->where('orders.status', OrderStatus::Done->value)
+            ->whereIn('order_items.drink_id', $drinks->pluck('id')->all())
+            ->selectRaw('order_items.drink_id, SUM(order_items.quantity) as total_qty')
+            ->groupBy('order_items.drink_id')
+            ->pluck('total_qty', 'drink_id')
+            ->all();
+
+        $maxQty = $quantities !== [] ? max(array_map('intval', $quantities)) : 0;
+        $ctxScores = $this->contextPopularityService->scoresForContext($drinks, $context);
+
+        return $drinks->map(function (Drink $drink) use ($quantities, $maxQty, $ctxScores): array {
+            $qty = (int) ($quantities[$drink->id] ?? 0);
+            $popNorm = $maxQty > 0 ? ($qty / $maxQty) : 0.0;
+            $isBestSeller = in_array('best_seller', $drink->tags ?? [], true) ? 1.0 : 0.0;
+            $ctx = (float) ($ctxScores[$drink->id] ?? 0.5);
+            $score = round(($maxQty > 0 ? (0.75 * $popNorm + 0.15 * $isBestSeller + 0.10 * $ctx) : (0.60 * $isBestSeller + 0.40 * $ctx)), 4);
+
+            return [
+                'drink' => $drink,
+                'drink_id' => $drink->id,
+                'name' => $drink->name,
+                'category' => $drink->category,
+                'tags' => $drink->tags ?? [],
+                'temperature_type' => $drink->temperature_type->value,
+                'low_rated' => false,
+                'score' => $score,
+                'score_breakdown' => null,
+            ];
+        })
+            ->sort(static fn (array $a, array $b): int => $b['score'] <=> $a['score'] ?: $a['drink_id'] <=> $b['drink_id'])
+            ->take(10)
+            ->values();
+    }
+
+    /**
+     * M2: Rule-based context baseline (taste_tags + context popularity + best_seller).
+     *
+     * @param  Collection<int, Drink>  $drinks
+     * @param  array<string, mixed>  $context
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function scoreRuleCandidates(Collection $drinks, ?UserPreference $preference, array $context): Collection
+    {
+        $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
+        $ctxScores = $this->contextPopularityService->scoresForContext($drinks, $context);
+
+        return $drinks->map(function (Drink $drink) use ($tasteTags, $ctxScores): array {
+            $tagScore = $this->tagOverlap($tasteTags, $drink->tags ?? []);
+            $ctxScore = (float) ($ctxScores[$drink->id] ?? 0.5);
+            $bestSellerBonus = in_array('best_seller', $drink->tags ?? [], true) ? 0.10 : 0.0;
+            $score = round(min(1.0, (0.55 * $tagScore) + (0.35 * $ctxScore) + $bestSellerBonus), 4);
+
+            return [
+                'drink' => $drink,
+                'drink_id' => $drink->id,
+                'name' => $drink->name,
+                'category' => $drink->category,
+                'tags' => $drink->tags ?? [],
+                'temperature_type' => $drink->temperature_type->value,
+                'low_rated' => false,
+                'score' => $score,
+                'score_breakdown' => null,
+            ];
+        })
+            ->sort(static fn (array $a, array $b): int => $b['score'] <=> $a['score'] ?: $a['drink_id'] <=> $b['drink_id'])
+            ->take(10)
+            ->values();
+    }
+
+    /**
+     * M3: Pure semantic cosine similarity baseline (tag overlap fallback when unembedded).
+     *
+     * @param  Collection<int, Drink>  $drinks
+     * @param  float[]  $profileVector
+     * @return Collection<int, array<string, mixed>>
+     */
+    private function scoreSemanticCandidates(
+        Collection $drinks,
+        ?UserPreference $preference,
+        array $profileVector,
+        bool $hasSemanticRanking,
+    ): Collection {
+        $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
+
+        return $drinks->map(function (Drink $drink) use ($tasteTags, $profileVector, $hasSemanticRanking): array {
+            $score = $hasSemanticRanking
+                ? max(0.0, $this->embeddingService->cosineSimilarity($profileVector, $drink->description_embedding ?? []))
+                : $this->tagOverlap($tasteTags, $drink->tags ?? []);
+
+            return [
+                'drink' => $drink,
+                'drink_id' => $drink->id,
+                'name' => $drink->name,
+                'category' => $drink->category,
+                'tags' => $drink->tags ?? [],
+                'temperature_type' => $drink->temperature_type->value,
+                'low_rated' => false,
+                'score' => round($score, 4),
+                'score_breakdown' => null,
+            ];
+        })
+            ->sort(static fn (array $a, array $b): int => $b['score'] <=> $a['score'] ?: $a['drink_id'] <=> $b['drink_id'])
+            ->take(10)
+            ->values();
+    }
+
+    /**
+     * @param  list<string>  $userTags
+     * @param  array<int, string>  $drinkTags
+     */
+    private function tagOverlap(array $userTags, array $drinkTags): float
+    {
+        if ($userTags === [] || $drinkTags === []) {
+            return 0.0;
+        }
+
+        $normalizedUser = array_values(array_unique(array_map('strtolower', $userTags)));
+        $normalizedDrink = array_values(array_unique(array_map('strtolower', $drinkTags)));
+
+        return min(1.0, count(array_intersect($normalizedUser, $normalizedDrink)) / count($normalizedUser));
+    }
+
+    private function elapsedMs(int $startedAt): int
+    {
+        return max(0, (int) round((hrtime(true) - $startedAt) / 1_000_000));
     }
 
     private function basicSuggestion(int $hour, mixed $temperature): string
@@ -250,7 +473,18 @@ class RecommendationService
     private function reasonSummary(
         array $context,
         ?UserPreference $preference,
+        ?string $strategy = null,
     ): string {
+        if ($strategy === 'popular') {
+            return 'Danh sách 5 món bán chạy và được đặt nhiều nhất tại quán (đã lọc các thành phần bạn cần kiêng nếu có).';
+        }
+        if ($strategy === 'rule_based') {
+            return 'Danh sách 5 món được chọn theo quy tắc khớp nhãn khẩu vị, khung giờ và mức độ phổ biến theo thời tiết hiện tại.';
+        }
+        if ($strategy === 'semantic_only') {
+            return 'Danh sách 5 món gần nhất với hồ sơ vị giác ngữ nghĩa (Embedding Cosine Similarity) của bạn.';
+        }
+
         $tasteMap = [
             'sweet' => 'vị ngọt đậm',
             'less_sweet' => 'vị ít ngọt',
@@ -414,6 +648,7 @@ class RecommendationService
      * @param  Collection<int, array<string, mixed>>  $candidates
      * @param  Collection<int, array<string, mixed>>  $rankedCandidates
      * @param  array<int, string>|null  $explanations
+     * @param  array<string, mixed>  $telemetry
      */
     private function writeLog(
         User $user,
@@ -421,6 +656,7 @@ class RecommendationService
         Collection $candidates,
         Collection $rankedCandidates,
         ?array $explanations,
+        array $telemetry = [],
     ): ?int {
         if ($rankedCandidates->isEmpty()) {
             return null;
@@ -437,6 +673,8 @@ class RecommendationService
 
             return RecommendationLog::query()->create([
                 'user_id' => $user->id,
+                'strategy' => $telemetry['strategy'] ?? null,
+                'experiment_variant' => $telemetry['experiment_variant'] ?? null,
                 'context_snapshot' => $context,
                 'candidate_drink_ids' => $candidates->pluck('drink_id')->all(),
                 'final_ranked_ids' => $rankedCandidates->pluck('drink_id')->all(),
@@ -444,6 +682,11 @@ class RecommendationService
                 'llm_explanation' => $explanations === null
                     ? null
                     : json_encode($explanations, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR),
+                'latency_ms' => $telemetry['latency_ms'] ?? null,
+                'llm_latency_ms' => $telemetry['llm_latency_ms'] ?? null,
+                'prompt_tokens' => $telemetry['prompt_tokens'] ?? null,
+                'completion_tokens' => $telemetry['completion_tokens'] ?? null,
+                'estimated_cost_usd' => $telemetry['estimated_cost_usd'] ?? null,
             ])->id;
         } catch (Throwable $exception) {
             Log::warning('Recommendation log could not be stored.', [
@@ -460,16 +703,18 @@ class RecommendationService
      * @param  array<string, int>  $filterSummary
      * @return array{recommendations: array<int, never>, meta: array<string, mixed>}
      */
-    private function allergyFilteredEmptyResult(array $context, array $filterSummary): array
+    private function allergyFilteredEmptyResult(array $context, array $filterSummary, int $latencyMs): array
     {
         return [
             'recommendations' => [],
             'meta' => [
                 'strategy' => 'allergy_filtered_empty',
+                'experiment_variant' => null,
                 'fallback' => true,
                 'context' => $context,
                 'filter_summary' => $filterSummary,
                 'recommendation_log_id' => null,
+                'latency_ms' => $latencyMs,
                 'reason_summary' => 'Không có món nào đáp ứng đồng thời toàn bộ điều kiện dị ứng của bạn. Bạn có thể điều chỉnh lại lưu ý dị ứng trong hồ sơ sở thích.',
             ],
         ];
@@ -479,12 +724,13 @@ class RecommendationService
      * @param  array<string, mixed>  $context
      * @return array{recommendations: array<int, never>, meta: array<string, mixed>}
      */
-    private function emptyResult(array $context): array
+    private function emptyResult(array $context, int $latencyMs): array
     {
         return [
             'recommendations' => [],
             'meta' => [
                 'strategy' => 'empty_menu',
+                'experiment_variant' => null,
                 'fallback' => true,
                 'context' => $context,
                 'filter_summary' => [
@@ -494,6 +740,7 @@ class RecommendationService
                     'remaining_candidates' => 0,
                 ],
                 'recommendation_log_id' => null,
+                'latency_ms' => $latencyMs,
                 'reason_summary' => 'Menu hiện chưa có món khả dụng để tạo gợi ý.',
             ],
         ];

@@ -122,4 +122,29 @@ return [
         'max_per_category' => 3,
         'candidate_limit' => 10,
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Online A/B Testing & Experiment Bucketing (SPEC-03)
+    |--------------------------------------------------------------------------
+    */
+    'ab_testing' => [
+        'enabled' => (bool) env('RECOMMENDATION_AB_ENABLED', false),
+        'experiment_key' => env('RECOMMENDATION_AB_EXPERIMENT_KEY', 'exp_v1'),
+        'traffic_split' => [
+            'control_rule' => 20,
+            'treatment_hybrid' => 30,
+            'treatment_hybrid_llm' => 50,
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | LLM Rerank Cost Estimation (USD per 1M tokens — gpt-4o-mini defaults)
+    |--------------------------------------------------------------------------
+    */
+    'llm_pricing' => [
+        'input_per_1m_usd' => (float) env('OPENAI_RERANK_INPUT_COST_PER_1M', 0.15),
+        'output_per_1m_usd' => (float) env('OPENAI_RERANK_OUTPUT_COST_PER_1M', 0.60),
+    ],
 ];

@@ -33,8 +33,10 @@ export const useRecommendationStore = defineStore('recommendation', () => {
   const recommendations = ref(cached?.recommendations ?? [])
   const meta = ref(cached?.meta ?? null)
   const occasion = ref(cached?.occasion ?? '')
+  const strategyOverride = ref('')
   const hasRequested = ref(Boolean(cached?.hasRequested))
   const coordinates = ref(cachedCoords ?? null)
+  const trackedEvents = new Set()
 
   const isContextLoading = ref(false)
   const isLoading = ref(false)
@@ -167,6 +169,7 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     try {
       const params = {}
       if (occasion.value) params.occasion = occasion.value
+      if (strategyOverride.value) params.strategy_override = strategyOverride.value
       if (coordinates.value) {
         params.lat = coordinates.value.lat
         params.lon = coordinates.value.lon
@@ -175,6 +178,7 @@ export const useRecommendationStore = defineStore('recommendation', () => {
       const { data } = await recommendationsApi.list(params)
       recommendations.value = data.data ?? []
       meta.value = data.meta ?? null
+      trackedEvents.clear()
       if (data.meta?.context) {
         context.value = data.meta.context
       }
@@ -191,11 +195,32 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     }
   }
 
+  function trackEvent(drinkId, eventType, rankPosition = 1) {
+    const logId = meta.value?.recommendation_log_id
+    if (!logId || !drinkId || !eventType) return
+
+    const dedupeKey = `${logId}:${drinkId}:${eventType}`
+    if (trackedEvents.has(dedupeKey)) return
+    trackedEvents.add(dedupeKey)
+
+    const safeRank = Math.min(5, Math.max(1, Number(rankPosition) || 1))
+    void recommendationsApi
+      .trackEvent(logId, {
+        drink_id: Number(drinkId),
+        event_type: eventType,
+        rank_position: safeRank,
+      })
+      .catch(() => {
+        trackedEvents.delete(dedupeKey)
+      })
+  }
+
   function reset() {
     recommendations.value = []
     meta.value = null
     hasRequested.value = false
     errorMessage.value = ''
+    trackedEvents.clear()
     try {
       sessionStorage.removeItem(REC_STORAGE_KEY)
     } catch {
@@ -208,6 +233,7 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     recommendations,
     meta,
     occasion,
+    strategyOverride,
     hasRequested,
     coordinates,
     isContextLoading,
@@ -220,6 +246,7 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     checkAndAutoLocate,
     locateForWeather,
     requestRecommendations,
+    trackEvent,
     startCooldown,
     reset,
   }
