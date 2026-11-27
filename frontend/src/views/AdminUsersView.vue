@@ -1,9 +1,9 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { ChevronLeft, ChevronRight, Pencil, Search, Users } from 'lucide-vue-next'
-import { adminUsersApi } from '@/services/api'
+import { adminUsersApi } from '@/services/adminApi'
 import { useAuthStore } from '@/stores/auth'
-import AppNavbar from '@/components/layout/AppNavbar.vue'
+import AdminNavbar from '@/components/layout/AdminNavbar.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -130,7 +130,7 @@ function goToPage(page) {
 
 <template>
   <div class="min-h-screen bg-background">
-    <AppNavbar :cart-count="0" :show-cart="false" />
+    <AdminNavbar />
 
     <main class="mx-auto flex max-w-[1100px] flex-col gap-6 px-4 py-8 md:px-6">
       <header>

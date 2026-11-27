@@ -14,7 +14,8 @@
 | **SPEC-02** | [SPEC-02_hybrid-multi-signal-and-cold-start.md](SPEC-02_hybrid-multi-signal-and-cold-start.md) | Chiều sâu thuật toán Recommendation | **P0 — Ăn điểm AI** | Trung bình – Cao | SPEC-01 |
 | **SPEC-03** | [SPEC-03_offline-evaluation-and-ab-testing.md](SPEC-03_offline-evaluation-and-ab-testing.md) | Thực nghiệm khoa học & số liệu báo cáo | **P0 — Ăn điểm AI** | Trung bình | SPEC-01, SPEC-02 |
 | **SPEC-04** | [SPEC-04_natural-language-ai-barista.md](SPEC-04_natural-language-ai-barista.md) | Trải nghiệm AI tương tác (Demo "Wow") | **P1 — Rất nên làm** | Trung bình | SPEC-01, SPEC-02 |
-| **SPEC-05** | [SPEC-05_realtime-websocket-kds-and-table-qr.md](SPEC-05_realtime-websocket-kds-and-table-qr.md) | Demo thực tế đa thiết bị (WebSocket + QR) | **P1 — Ăn điểm Demo** | Cao | Không |
+| **SPEC-04.5** | [SPEC-04.5_local-admin-surface-isolation.md](SPEC-04.5_local-admin-surface-isolation.md) | Bảo mật kiến trúc & cô lập cổng Quản trị | **P0 — Bảo mật** | Trung bình | Độc lập (trước SPEC-05) |
+| **SPEC-05** | [SPEC-05_realtime-websocket-kds-and-table-qr.md](SPEC-05_realtime-websocket-kds-and-table-qr.md) | Demo thực tế đa thiết bị (WebSocket + QR) | **P1 — Ăn điểm Demo** | Cao | SPEC-04.5 (khuyến nghị) |
 | **SPEC-06** | [SPEC-06_size-topping-and-online-payment.md](SPEC-06_size-topping-and-online-payment.md) | Hoàn thiện nghiệp vụ F&B & Thanh toán | **P1 — Tính thương mại** | Cao | Không |
 | **SPEC-07** | [SPEC-07_bi-dashboard-and-ai-pipeline-inspector.md](SPEC-07_bi-dashboard-and-ai-pipeline-inspector.md) | Trực quan hóa dữ liệu & Explainable AI | **P1 — Rất nên làm** | Trung bình | SPEC-01, SPEC-02, SPEC-03 |
 | **SPEC-08** | [SPEC-08_scalability-caching-and-observability.md](SPEC-08_scalability-caching-and-observability.md) | Hiệu năng, mở rộng & kiểm soát chi phí LLM | **P2 — Điểm cộng kỹ thuật** | Trung bình | SPEC-02, SPEC-03 |
@@ -46,6 +47,7 @@ flowchart TD
     S2["SPEC-02: Hybrid Multi-Signal & Cold-Start"]
     S3["SPEC-03: Offline Eval & A/B Testing"]
     S4["SPEC-04: Natural-Language AI Barista"]
+    S45["SPEC-04.5: Local Admin Surface Isolation"]
     S5["SPEC-05: WebSocket Reverb, KDS & Table QR"]
     S6["SPEC-06: Size, Topping & Payment Sandbox"]
     S7["SPEC-07: BI Dashboard & AI Pipeline Inspector"]
@@ -56,6 +58,7 @@ flowchart TD
     S2 --> S3
     S2 --> S4
     S1 --> S4
+    S45 --> S5
     S3 --> S7
     S2 --> S7
     S2 --> S8

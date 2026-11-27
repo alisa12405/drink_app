@@ -1,17 +1,14 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { ImagePlus, LoaderCircle, Pencil, Search, Sparkles, Trash2 } from 'lucide-vue-next'
-import { useMenuStore } from '@/stores/menu'
-import { adminDrinksApi } from '@/services/api'
+import { adminDrinksApi } from '@/services/adminApi'
 import { ALLERGEN_OPTIONS, TEMPERATURE_OPTIONS, getAllergenLabel, getCategoryEmoji } from '@/constants/drinkOptions'
-import AppNavbar from '@/components/layout/AppNavbar.vue'
+import AdminNavbar from '@/components/layout/AdminNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import SectionHeader from '@/components/ui/SectionHeader.vue'
 import FormField from '@/components/ui/FormField.vue'
 import RadioCard from '@/components/ui/RadioCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
-
-const publicMenu = useMenuStore()
 
 const drinks = ref([])
 const isLoading = ref(true)
@@ -230,7 +227,6 @@ async function onSubmit() {
         : 'Đã thêm món mới và tải ảnh lên.'
     }
     await loadDrinks()
-    void publicMenu.refresh()
     resetForm()
   } catch (error) {
     if (error.response?.status === 422) {
@@ -247,7 +243,6 @@ async function toggleAvailability(drink) {
   try {
     await adminDrinksApi.update(drink.id, { is_available: !drink.is_available })
     await loadDrinks()
-    void publicMenu.refresh()
   } catch {
     listError.value = 'Không thể cập nhật trạng thái món.'
   } finally {
@@ -263,7 +258,6 @@ async function deleteDrink(drink) {
     await adminDrinksApi.remove(drink.id)
     if (form.id === drink.id) resetForm()
     await loadDrinks()
-    void publicMenu.refresh()
   } catch {
     listError.value = 'Không thể xoá món này.'
   } finally {
@@ -287,7 +281,7 @@ function toggleFormAllergen(value) {
 
 <template>
   <div class="min-h-screen bg-background">
-    <AppNavbar :cart-count="0" :show-cart="false" />
+    <AdminNavbar />
 
     <div class="max-w-[1200px] mx-auto px-4 md:px-6 py-8 flex flex-col gap-6">
       <div>

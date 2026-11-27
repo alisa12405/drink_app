@@ -20,9 +20,14 @@ if [ "${SKIP_APP_BOOTSTRAP:-false}" = "true" ]; then
   exec "$@"
 fi
 
-echo "[entrypoint] Running production migrations..."
-php artisan config:clear
-php artisan migrate --force
+if [ "${SKIP_MIGRATIONS:-false}" != "true" ]; then
+  echo "[entrypoint] Running production migrations..."
+  php artisan config:clear
+  php artisan migrate --force
+else
+  echo "[entrypoint] Skipping migrations on secondary surface..."
+  php artisan config:clear
+fi
 
 echo "[entrypoint] Warming Laravel caches..."
 php artisan config:cache

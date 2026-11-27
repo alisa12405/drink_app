@@ -16,11 +16,12 @@ Nginx backend dùng Laravel làm `default_server` và image đã loại bỏ vir
 
 ## 1. Thông tin triển khai hiện tại
 
-Hệ thống đang chạy production trên Docker build qua Cloudflare Tunnel:
-- **Tên miền ứng dụng**: [https://drinks.hmmh.click](https://drinks.hmmh.click)
-- **Tài khoản quản trị viên (Admin)** đã được tạo và vận hành:
-  - **Email**: `admin1@drinks.hmmh.click`
-  - **Mật khẩu**: `Admin@3618`
+Hệ thống đang chạy production trên Docker build (kiến trúc Dual-Surface):
+- **Tên miền ứng dụng (Public)**: [https://drinks.hmmh.click](https://drinks.hmmh.click)
+- **Cổng Quản trị Local (Host-only)**: `http://127.0.0.1:8088`
+- **Tài khoản quản trị viên (Admin — minh họa)**:
+  - **Email**: `admin@example.com`
+  - **Mật khẩu**: `<tự-tạo-qua-Tinker-theo-DEPLOY.md>` *(không lưu mật khẩu thật trong repository)*
   - **Quyền hạn**: Quản trị tài khoản (`/admin/users`), thực đơn & tải ảnh món (`/admin/menu`), duyệt/xử lý đơn hàng (`/admin/orders`), xem báo cáo doanh thu (`/admin/reports`).
 
 ## 2. Chuẩn bị

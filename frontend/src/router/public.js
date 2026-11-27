@@ -5,10 +5,6 @@ import RegisterView from '../views/RegisterView.vue'
 import HomeView from '../views/HomeView.vue'
 import PreferenceView from '../views/PreferenceView.vue'
 import OrderHistoryView from '../views/OrderHistoryView.vue'
-import AdminMenuView from '../views/AdminMenuView.vue'
-import AdminOrdersView from '../views/AdminOrdersView.vue'
-import AdminReportsView from '../views/AdminReportsView.vue'
-import AdminUsersView from '../views/AdminUsersView.vue'
 import CheckoutView from '../views/CheckoutView.vue'
 
 const router = createRouter({
@@ -49,28 +45,8 @@ const router = createRouter({
       component: CheckoutView,
     },
     {
-      path: '/admin/menu',
-      name: 'admin-menu',
-      component: AdminMenuView,
-      meta: { requiresAuth: true, requiresAdmin: true },
-    },
-    {
-      path: '/admin/orders',
-      name: 'admin-orders',
-      component: AdminOrdersView,
-      meta: { requiresAuth: true, requiresAdmin: true },
-    },
-    {
-      path: '/admin/reports',
-      name: 'admin-reports',
-      component: AdminReportsView,
-      meta: { requiresAuth: true, requiresAdmin: true },
-    },
-    {
-      path: '/admin/users',
-      name: 'admin-users',
-      component: AdminUsersView,
-      meta: { requiresAuth: true, requiresAdmin: true },
+      path: '/:pathMatch(.*)*',
+      redirect: { name: 'home' },
     },
   ],
 })
@@ -80,10 +56,6 @@ router.beforeEach((to) => {
 
   if (to.meta.requiresAuth && !auth.isAuthenticated) {
     return { name: 'login' }
-  }
-
-  if (to.meta.requiresAdmin && auth.user?.role !== 'admin') {
-    return { name: 'home' }
   }
 
   if (to.meta.guest && auth.isAuthenticated) {

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\AppSurface;
 use App\Enums\IceLevel;
 use App\Enums\OrderStatus;
 use App\Enums\SugarLevel;
@@ -154,6 +155,12 @@ class OrderController extends Controller
 
     private function authorizeOwner(Order $order, User $user): void
     {
+        if (AppSurface::current() === AppSurface::Public) {
+            abort_unless($order->user_id === $user->id, 403);
+
+            return;
+        }
+
         abort_unless($order->user_id === $user->id || $user->isAdmin(), 403);
     }
 

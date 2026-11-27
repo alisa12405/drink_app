@@ -8,14 +8,9 @@ import {
   Coffee,
   Heart,
   History,
-  Utensils,
-  ClipboardList,
-  ChartColumn,
-  Users,
   LogOut,
   LogIn,
   UserPlus,
-  Shield,
   User,
 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
@@ -44,14 +39,6 @@ const links = computed(() => {
       { name: 'preferences', label: 'Sở thích của tôi', icon: Heart },
       { name: 'order-history', label: 'Lịch sử đơn hàng', icon: History },
     )
-    if (auth.user?.role === 'admin') {
-      items.push(
-        { name: 'admin-menu', label: 'Quản lý menu', icon: Utensils },
-        { name: 'admin-orders', label: 'Quản lý đơn hàng', icon: ClipboardList },
-        { name: 'admin-reports', label: 'Báo cáo doanh thu', icon: ChartColumn },
-        { name: 'admin-users', label: 'Quản lý tài khoản', icon: Users },
-      )
-    }
   } else {
     items.push(
       { name: 'login', label: 'Đăng nhập', icon: LogIn },
@@ -176,17 +163,6 @@ async function logout() {
               class="absolute bottom-1 left-4 right-4 h-0.5 bg-primary rounded-full animate-in fade-in zoom-in-95 duration-200"
             />
           </RouterLink>
-
-          <!-- Admin Quick Pill -->
-          <RouterLink
-            v-if="auth.user?.role === 'admin'"
-            :to="{ name: 'admin-menu' }"
-            class="relative inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all duration-200 ml-1.5"
-            :class="route.name?.startsWith('admin-') ? 'bg-amber-500 text-white shadow-xs' : 'bg-amber-500/10 text-amber-700 border border-amber-300 hover:bg-amber-500/20'"
-          >
-            <Shield :size="14" />
-            <span>Quản trị</span>
-          </RouterLink>
         </template>
       </nav>
 
@@ -285,7 +261,7 @@ async function logout() {
                     {{
                       auth.isAuthenticated
                         ? auth.user?.role === 'admin'
-                          ? '👑 Quản trị viên'
+                          ? 'Quản trị viên · Chế độ xem & Demo AI'
                           : 'Khách hàng thân thiết'
                         : 'Đăng nhập để nhận gợi ý AI'
                     }}

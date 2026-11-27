@@ -2,7 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\AppSurface;
 use App\Http\Controllers\Controller;
+use App\Models\User;
+use App\Notifications\NewOrderNotification;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -10,8 +14,9 @@ class NotificationController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $user = $request->user();
-        $notifications = $user->notifications()->latest()->limit(30)->get();
+        $query = $this->scopedNotifications($request->user());
+        $notifications = (clone $query)->latest()->limit(30)->get();
+        $unreadCount = (clone $query)->whereNull('read_at')->count();
 
         return response()->json([
             'data' => $notifications->map(fn ($notification) => [
@@ -25,14 +30,14 @@ class NotificationController extends Controller
                 'created_at' => $notification->created_at?->toISOString(),
             ])->values(),
             'meta' => [
-                'unread_count' => $user->unreadNotifications()->count(),
+                'unread_count' => $unreadCount,
             ],
         ]);
     }
 
     public function markAsRead(Request $request, string $notification): JsonResponse
     {
-        $record = $request->user()->notifications()->whereKey($notification)->firstOrFail();
+        $record = $this->scopedNotifications($request->user())->whereKey($notification)->firstOrFail();
         $record->markAsRead();
 
         return response()->json(['message' => 'Đã đánh dấu thông báo là đã đọc.']);
@@ -40,8 +45,21 @@ class NotificationController extends Controller
 
     public function markAllAsRead(Request $request): JsonResponse
     {
-        $request->user()->unreadNotifications->markAsRead();
+        $this->scopedNotifications($request->user())
+            ->whereNull('read_at')
+            ->update(['read_at' => now()]);
 
         return response()->json(['message' => 'Đã đọc tất cả thông báo.']);
+    }
+
+    private function scopedNotifications(User $user): MorphMany
+    {
+        $query = $user->notifications();
+
+        return match (AppSurface::current()) {
+            AppSurface::Public => $query->where('type', '!=', NewOrderNotification::class),
+            AppSurface::Admin => $query->where('type', NewOrderNotification::class),
+            AppSurface::All => $query,
+        };
     }
 }

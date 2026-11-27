@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { PackageOpen } from 'lucide-vue-next'
-import { adminOrdersApi } from '@/services/api'
+import { adminOrdersApi } from '@/services/adminApi'
 import {
   ORDER_STATUS_LABELS,
   ORDER_STATUS_BADGE_CLASSES,
@@ -9,7 +9,7 @@ import {
   getCategoryEmoji,
   getOrderTypeInfo,
 } from '@/constants/drinkOptions'
-import AppNavbar from '@/components/layout/AppNavbar.vue'
+import AdminNavbar from '@/components/layout/AdminNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 
@@ -112,7 +112,7 @@ async function changeStatus(order, status) {
 
 <template>
   <div class="min-h-screen bg-background">
-    <AppNavbar :cart-count="0" :show-cart="false" />
+    <AdminNavbar />
 
     <div class="max-w-[900px] mx-auto px-4 md:px-6 py-8 flex flex-col gap-6">
       <div>

@@ -44,13 +44,36 @@ services:
     working_dir: /var/www/html
     env_file:
       - ./backend/.env
-    environment: *backend-environment
+    environment:
+      <<: *backend-environment
+      APP_SURFACE: public
     volumes:
       - drink-app-storage:/var/www/html/storage
     depends_on:
       db:
         condition: service_healthy
       redis:
+        condition: service_healthy
+    networks:
+      - drink-app-network
+
+  app-admin:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile
+    container_name: drink-app-php-admin
+    restart: unless-stopped
+    working_dir: /var/www/html
+    env_file:
+      - ./backend/.env
+    environment:
+      <<: *backend-environment
+      APP_SURFACE: admin
+      SKIP_MIGRATIONS: "true"
+    volumes:
+      - drink-app-storage:/var/www/html/storage
+    depends_on:
+      webserver:
         condition: service_healthy
     networks:
       - drink-app-network
@@ -88,10 +111,31 @@ services:
       dockerfile: docker/nginx/Dockerfile
     container_name: drink-app-webserver
     restart: unless-stopped
+    environment:
+      PHP_FPM_HOST: app
     depends_on:
       - app
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/api/drinks"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 15s
+    networks:
+      - drink-app-network
+
+  webserver-admin:
+    build:
+      context: .
+      dockerfile: docker/nginx/Dockerfile
+    container_name: drink-app-webserver-admin
+    restart: unless-stopped
+    environment:
+      PHP_FPM_HOST: app-admin
+    depends_on:
+      - app-admin
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/up"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -105,10 +149,33 @@ services:
       dockerfile: docker/frontend/Dockerfile
       args:
         VITE_API_BASE_URL: /api
+        VITE_APP_SURFACE: public
     container_name: drink-app-site
     restart: unless-stopped
     depends_on:
       webserver:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - drink-app-network
+
+  admin-site:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: /api
+        VITE_APP_SURFACE: admin
+    container_name: drink-app-admin-site
+    restart: unless-stopped
+    ports:
+      - "${ADMIN_BIND_HOST:-127.0.0.1}:${ADMIN_PORT:-8088}:80"
+    depends_on:
+      webserver-admin:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/healthz"]

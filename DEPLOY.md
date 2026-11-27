@@ -3,13 +3,16 @@
 Hướng dẫn này dành cho lần triển khai mới bằng Docker Compose. Cấu hình trong repository chạy production qua **Cloudflare Tunnel**, với Vue được build thành static assets và Laravel chạy PHP-FPM. Không cần cài PHP, Composer hoặc Node trên máy host.
 
 ```text
-Internet → Cloudflare → cloudflared → site (Vue/Nginx)
-                                     └─ /api → webserver → app (Laravel)
+Internet → Cloudflare → cloudflared → site (Vue Public / Nginx)
+                                     └─ /api → webserver → app (Laravel, APP_SURFACE=public)
                                                           ├─ MySQL
-                                                          └─ Redis ← queue worker
+                                                          ├─ Redis ← queue worker
+                                                          └─ volume drink-app-storage
+                                                          ▲
+Máy Host (127.0.0.1:8088) → admin-site (Vue Admin / Nginx) ─┴─ /api → webserver-admin → app-admin (APP_SURFACE=admin)
 ```
 
-Stack không publish cổng host; truy cập bằng tên miền đã cấu hình, không phải `localhost`. `drinks.hmmh.click` trong file mẫu là tên miền của bản triển khai hiện có: khi triển khai riêng, thay bằng tên miền bạn quản lý.
+Cổng Public (`site`) không publish cổng host và đi qua tên miền Cloudflare Tunnel; cổng Quản trị (`admin-site`) mặc định chỉ bind cục bộ trên `${ADMIN_BIND_HOST:-127.0.0.1}:${ADMIN_PORT:-8088}` của máy host (hoặc IP LAN khi cấu hình `ADMIN_BIND_HOST`), tách biệt hoàn toàn UI & API `/admin/*` khỏi Internet. `drinks.hmmh.click` trong file mẫu là tên miền của bản triển khai hiện có: khi triển khai riêng, thay bằng tên miền bạn quản lý.
 
 ## 1. Chuẩn bị
 
@@ -53,7 +56,7 @@ Chỉ sao chép ở lần cài mới; khi cập nhật, giữ nguyên file môi 
 
 | File | Cần cấu hình |
 |---|---|
-| `.env` | `APP_URL`, `CLOUDFLARE_TUNNEL_TOKEN`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`; API key nếu sử dụng |
+| `.env` | `APP_URL`, `CLOUDFLARE_TUNNEL_TOKEN`, `ADMIN_BIND_HOST` (mặc định `127.0.0.1`), `ADMIN_PORT` (mặc định `8088`), `DB_PASSWORD`, `DB_ROOT_PASSWORD`; API key nếu sử dụng |
 | `backend/.env` | `APP_KEY` cố định; các cấu hình Laravel riêng nếu cần |
 
 Trong `.env`, đổi `APP_URL` thành URL HTTPS của bạn, ví dụ `https://drinks.example.com`. Đặt hai mật khẩu MySQL mạnh, khác nhau, thay các giá trị `change_me_*` trong file mẫu. Giữ `DB_HOST=db`, `DB_PORT=3306`, `REDIS_HOST=redis` và `REDIS_PORT=6379` vì đây là địa chỉ trong mạng Docker.
@@ -108,10 +111,10 @@ Nếu có `make`, `make deploy` tương đương lệnh `up` trên. Lần build 
 
 Khi `app` khởi động, entrypoint chạy `migrate --force` và tạo cache Laravel. Database mới có schema nhưng **chưa có menu hoặc tài khoản admin**. Production không tự seed và không tự import `database/dump.sql`.
 
-Stack gồm 7 service: `app`, `queue`, `webserver`, `site`, `cloudflared`, `db`, `redis`. Các service có healthcheck cần đạt `healthy`; `app` và `cloudflared` cần ở trạng thái chạy, không restart liên tục. Xem log nếu một service chưa sẵn sàng:
+Stack gồm 10 service: `app`, `app-admin`, `queue`, `webserver`, `webserver-admin`, `site`, `admin-site`, `cloudflared`, `db`, `redis`. Các service có healthcheck cần đạt `healthy`; `app`, `app-admin` và `cloudflared` cần ở trạng thái chạy, không restart liên tục. Xem log nếu một service chưa sẵn sàng:
 
 ```bash
-docker compose logs --tail=100 app webserver site queue cloudflared
+docker compose logs --tail=100 app app-admin webserver webserver-admin site admin-site queue cloudflared
 ```
 
 ## 6. Khởi tạo menu và tài khoản quản trị
@@ -125,11 +128,11 @@ docker compose exec app php artisan db:seed --class=DrinkSeeder --force
 Seeder đồng bộ theo tên món, có thể cập nhật và khôi phục món trong danh mục; không xóa món tùy chỉnh ngoài danh mục. Chỉ chạy lại khi muốn đồng bộ dữ liệu mẫu.
 
 ### Tài khoản quản trị trên môi trường Docker đang chạy
-Bản triển khai hiện tại của dự án chạy trên Docker build tại `https://drinks.hmmh.click` đã được thiết lập sẵn tài khoản quản trị viên:
-- **Email**: `admin1@drinks.hmmh.click`
-- **Mật khẩu**: `Admin@3618`
+Trang khách hàng chạy tại `https://drinks.hmmh.click`, còn Cổng Quản trị chỉ chạy cục bộ trên máy host tại `http://127.0.0.1:8088`:
+- **Email (mẫu minh họa)**: `admin@example.com` *(quản trị viên tự thiết lập tài khoản thật cục bộ trên server, không commit lên GitHub)*
+- **Mật khẩu**: `<mật-khẩu-do-quản-trị-viên-đặt-qua-Tinker>`
 - **Vai trò**: `admin`
-- **Quyền hạn**: Quản lý toàn bộ hệ thống gồm tài khoản người dùng (`/admin/users`), thực đơn & ảnh tải lên (`/admin/menu`), trạng thái đơn hàng (`/admin/orders`), và báo cáo doanh thu (`/admin/reports`).
+- **Quyền hạn**: Quản lý toàn bộ hệ thống tại `http://127.0.0.1:8088` gồm tài khoản người dùng (`/admin/users`), thực đơn & ảnh tải lên (`/admin/menu`), trạng thái đơn hàng (`/admin/orders`), và báo cáo doanh thu (`/admin/reports`).
 
 ### Tạo tài khoản quản trị mới cho bản cài đặt riêng (tùy chọn)
 
@@ -151,7 +154,7 @@ Bản triển khai hiện tại của dự án chạy trên Docker build tại `
    exit
    ```
 
-4. Đăng xuất, đăng nhập lại và mở `/admin/menu` hoặc `/admin/users`.
+4. Mở `http://127.0.0.1:8088` trên trình duyệt tại máy host để đăng nhập Cổng Quản trị Local (vào `/admin/orders`, `/admin/menu`, `/admin/reports`, `/admin/users`). Trên domain public `https://<ten-mien-cua-ban>`, toàn bộ `/admin/*` và `/api/admin/*` được chặn trả `404`.
 
 Nếu chỉ dựng môi trường demo với database mới, có thể dùng `docker compose exec app php artisan db:seed --force` **thay cho** các bước khởi tạo trên. `DatabaseSeeder` tạo `admin@example.com` và `test@example.com`, đều có mật khẩu mẫu `password`, rồi nạp menu. Không dùng tài khoản mẫu trên bản public production; chạy lại toàn bộ seeder có thể lỗi email trùng.
 
@@ -196,12 +199,10 @@ docker compose exec site nginx -t
 docker compose exec site wget -qO- http://webserver/api/drinks
 ```
 
-Mở tên miền trong trình duyệt và kiểm tra:
+Mở tên miền public (`https://<ten-mien-cua-ban>`) và Cổng Quản trị Local (`http://127.0.0.1:8088`) trong trình duyệt và kiểm tra:
 
-- `/`: menu hiển thị; `/api/drinks` trả JSON danh mục.
-- Đăng ký/đăng nhập, thêm món vào giỏ, đặt đơn và xem lịch sử.
-- Admin xem đơn mới, chuyển trạng thái và nhận thông báo.
-- Admin quản lý tài khoản tại `/admin/users`, quản lý thực đơn tại `/admin/menu`, và xem báo cáo tại `/admin/reports`.
+- Trên domain public: `/`: menu hiển thị, `/api/drinks` trả JSON danh mục; `/admin/menu` và `/api/admin/drinks` trả `404`; khách đăng ký/đăng nhập, thêm món vào giỏ, đặt đơn và xem lịch sử; tài khoản admin đăng nhập trên public chỉ ở chế độ xem & Demo AI (`M1..M5`).
+- Trên Cổng Quản trị Local (`http://127.0.0.1:8088`): đăng nhập `AdminLoginView` → quản lý đơn mới, chuyển trạng thái, nhận thông báo, quản lý tài khoản (`/admin/users`), quản lý thực đơn (`/admin/menu`), và xem báo cáo (`/admin/reports`).
 - Khi có API key/vector, customer cập nhật sở thích rồi bấm nhận gợi ý; thiếu dịch vụ ngoài vẫn có fallback.
 
 Kiểm tra tự động backend bằng `make test`, hoặc chạy tương đương:

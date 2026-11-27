@@ -1,4 +1,4 @@
-# Laravel API, only reachable inside Docker through site/cloudflared.
+# Laravel API, only reachable inside Docker through site/admin-site.
 server {
     listen 80 default_server;
     server_name _;
@@ -15,7 +15,7 @@ server {
     }
 
     location ~ \.php$ {
-        fastcgi_pass app:9000;
+        fastcgi_pass ${PHP_FPM_HOST}:9000;
         fastcgi_index index.php;
         fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
         include fastcgi_params;

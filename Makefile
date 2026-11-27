@@ -13,7 +13,7 @@ build:
 	docker compose build --no-cache
 
 restart:
-	docker compose restart app queue webserver site cloudflared
+	docker compose restart app app-admin queue webserver webserver-admin site admin-site cloudflared
 
 logs:
 	docker compose logs -f

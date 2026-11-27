@@ -1,7 +1,7 @@
 # Smart Drink — Project Guide & Task Tracker for Coding Agents
 
-> Cập nhật theo lần rà soát repository ngày **2026-11-01**, branch `fix`, commit `a927fa0`.
-> Dự án đang chạy thực tế trên **Docker build** tại [https://drinks.hmmh.click](https://drinks.hmmh.click) với tài khoản quản trị `admin1@drinks.hmmh.click` / `Admin@3618`.
+> Cập nhật theo lần rà soát repository ngày **2026-11-27**, branch `fix`.
+> Dự án chạy thực tế theo kiến trúc **Dual-Surface Docker Stack** (10 container): trang khách hàng public tại [https://drinks.hmmh.click](https://drinks.hmmh.click) (`APP_SURFACE=public`), còn Cổng Quản trị chạy cục bộ trên máy host tại `http://127.0.0.1:8088` (`APP_SURFACE=admin`) với tài khoản quản trị được khởi tạo cục bộ (không lưu mật khẩu thật trong repository; xem `DEPLOY.md`).
 > Đây là điểm bắt đầu dành cho mọi coding agent. Đọc file này trước khi sửa code, sau đó đọc tài liệu và file nguồn liên quan trực tiếp đến task.
 
 ## 1. Mục tiêu và cách dùng tài liệu
@@ -121,11 +121,11 @@ Form Request → API Controller → Service/Job → Eloquent Model
 
 ### 5.1 Entry points
 
-- Browser SPA: `frontend/src/main.js` → Pinia + router → `frontend/src/App.vue` → `RouterView`.
-- Frontend routing/guards: `frontend/src/router/index.js`.
-- HTTP client: `frontend/src/services/api.js`; token lấy từ `localStorage.auth_token`.
-- Laravel HTTP: `backend/public/index.php` → `backend/bootstrap/app.php` → `backend/routes/api.php`.
-- Middleware alias: `active` → `EnsureUserIsActive`, `role` → `EnsureUserHasRole`; admin routes dùng `auth:sanctum,active,role:admin`.
+- Browser SPA: `frontend/src/main.js` → Pinia + `@app-router` (`public.js` khi `VITE_APP_SURFACE=public`, `admin.js` khi `VITE_APP_SURFACE=admin`) → `frontend/src/App.vue` → `RouterView`.
+- Frontend routing/guards: `frontend/src/router/public.js` (trang khách public, không chứa code/route admin) và `frontend/src/router/admin.js` (Cổng Quản trị Local tại `127.0.0.1:8088`).
+- HTTP client: `frontend/src/services/api.js` (public/customer) và `frontend/src/services/adminApi.js` (admin-only); token lấy từ `localStorage.auth_token`.
+- Laravel HTTP: `backend/public/index.php` → `backend/bootstrap/app.php` → `backend/routes/api.php` (lọc route theo `AppSurface`: `public`, `admin`, `all`).
+- Middleware alias: `active` → `EnsureUserIsActive`, `role` → `EnsureUserHasRole`, `surface` → `EnsureSurfaceAllowsRoute`, `surface.token` → `EnsureTokenMatchesSurface`; admin routes dùng `surface:admin,auth:sanctum,active,surface.token,role:admin`.
 
 ### 5.2 Module ownership
 
@@ -232,7 +232,7 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | PATCH | `/api/notifications/{id}/read`, `/api/notifications/read-all` | đánh dấu đã đọc, chỉ notification của user |
 | GET | `/api/recommendations` | top 5 cá nhân hóa; tối đa 5 lần/phút/user |
 
-### Admin
+### Admin (chỉ đăng ký trên `APP_SURFACE=admin` hoặc `all`; domain public trả `404`)
 
 | Method | Route | Chức năng |
 |---|---|---|
@@ -249,17 +249,18 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 
 ## 8. Frontend routes và UI conventions
 
-| URL | View | Guard |
+| URL | View | Surface / Guard |
 |---|---|---|
-| `/login`, `/register` | Login/Register | guest |
-| `/` | context chung + menu + cart | public |
-| `/preferences` | preference form | authenticated |
-| `/checkout` | cart/checkout/confirmation | public, cart không rỗng |
-| `/orders` | history/cancel/rating | authenticated |
-| `/admin/menu` | menu CRUD | admin |
-| `/admin/orders` | order operations | admin |
-| `/admin/reports` | reports | admin |
-| `/admin/users` | `AdminUsersView` | admin |
+| `/login`, `/register` | Login/Register | `public` · guest |
+| `/` | context chung + menu + cart | `public` |
+| `/preferences` | preference form | `public` · authenticated |
+| `/checkout` | cart/checkout/confirmation | `public` |
+| `/orders` | history/cancel/rating | `public` · authenticated |
+| `/login` | `AdminLoginView` | `admin` (`127.0.0.1:8088`) · guest |
+| `/admin/menu` | menu CRUD | `admin` (`127.0.0.1:8088`) · admin |
+| `/admin/orders` | order operations | `admin` (`127.0.0.1:8088`) · admin |
+| `/admin/reports` | reports | `admin` (`127.0.0.1:8088`) · admin |
+| `/admin/users` | `AdminUsersView` | `admin` (`127.0.0.1:8088`) · admin |
 
 UI dùng `<script setup>`, Composition API, Tailwind utility và token ở `frontend/src/assets/theme.css`. Dùng lại `AppNavbar`, `BaseButton`, `BaseCard`, `FormField`, `RadioCard`, `SectionHeader`, `ProgressSteps` trước khi tạo component mới. Màu thương hiệu chính là caramel `#b45309`; font body Inter, heading Poppins.
 
@@ -308,12 +309,13 @@ Biến môi trường OpenAI/Weather đã được khai báo trong root/backend 
 - 2026-10-01: thêm notification database/polling/toast, upload ảnh, khóa rating và throttle gợi ý theo user; full backend suite **79 test / 323 assertion pass**, frontend lint/build và Pint pass.
 - 2026-10-02: chuyển Compose sang production-only qua `drinks.hmmh.click`, bỏ Vite dev/phpMyAdmin/host ports/source bind mounts và xóa scaffold Vue; production build tự lint frontend, full backend PHPUnit **79 test / 323 assertion pass**, 7 service healthy, API domain HTTP 200; MySQL giữ 50 món, 4 user và 8 đơn.
 - 2026-10-11: thêm quản lý tài khoản admin và tổng quan doanh thu. Full PHPUnit trong container Docker **87 test / 362 assertion pass** trên SQLite in-memory; Pint trên 15 file PHP thay đổi pass; frontend lint/production build pass. Các container đang chạy giữ nguyên, không chạy migration lên MySQL.
-- 2026-11-01: rà soát toàn bộ dự án và cập nhật tài liệu (.md); hệ thống đang chạy thực tế trên Docker build tại `https://drinks.hmmh.click` với tài khoản quản trị viên `admin1@drinks.hmmh.click` (mật khẩu `Admin@3618`); hoàn thiện `README.md` gốc chuẩn (DOC-02), bổ sung tài liệu `notifications` và cập nhật đồng bộ các tài liệu triển khai/vận hành.
+- 2026-11-01: rà soát toàn bộ dự án và cập nhật tài liệu (.md); hệ thống chạy thực tế trên Docker build tại `https://drinks.hmmh.click` (tài khoản quản trị cấu hình cục bộ, đã gỡ khỏi tài liệu public); hoàn thiện `README.md` gốc chuẩn (DOC-02), bổ sung tài liệu `notifications` và cập nhật đồng bộ các tài liệu triển khai/vận hành.
 - 2026-11-25: hoàn thành SPEC-01 (lọc cứng dị ứng `AllergenTag`/`DrinkAllergyFilterService`, phạt negative rating, đồng bộ implicit profile khi đơn `done`, lưu weather snapshot thật vào đơn hàng và nút gạt/cảnh báo dị ứng ở frontend). Full PHPUnit trên Docker image PHP 8.3 (SQLite in-memory) **98 test / 422 assertion pass**; Laravel Pint pass 23/23 file thay đổi; `docker compose build site` (ESLint + Vite production build) pass. Chưa chạy migration trực tiếp lên container MySQL đang chạy.
+- 2026-11-27: hoàn thành SPEC-04.5 (tách biệt Dual-Surface Docker Stack 10 container: trang public `https://drinks.hmmh.click` với `APP_SURFACE=public`/`VITE_APP_SURFACE=public` chặn 404 `/admin` & `/api/admin*`, bundle JS sạch 100% code admin, giữ chế độ demo AI cho tài khoản admin nhưng tước quyền xem/hủy đơn người khác và ẩn `NewOrderNotification`; Cổng Quản trị Local tại `http://127.0.0.1:8088` với `app-admin`/`webserver-admin`/`admin-site`). Full PHPUnit **145 test / 1,461 assertion pass**; Pint 11/11 pass; `docker compose build site admin-site` (Oxlint + ESLint + Vite build) pass; bundle & route audit sạch; triển khai đủ 10 container và live smoke test pass trên cả 2 URL.
 
 ## 10. Test map hiện có
 
-Backend hiện có **89 feature test methods** (trong đó 1 test skeleton) + **9 unit test methods** (trong đó 1 placeholder), tổng cộng 98 test methods trong source.
+Backend hiện có **145 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
 
 | Test file | Bao phủ |
 |---|---|
@@ -341,6 +343,8 @@ Khoảng trống test lớn nhất:
 ## 11. Task tracker
 
 ### 11.1 Đã hoàn thành trong code
+
+- [x] **SPEC-04.5 — Tách biệt Cổng Quản trị chạy Local trên Máy Host (`127.0.0.1:8088`)**: áp dụng kiến trúc Dual-Surface Docker Stack 10 container (`site`/`webserver`/`app` với `APP_SURFACE=public` phục vụ khách hàng qua Cloudflare Tunnel; `admin-site`/`webserver-admin`/`app-admin` với `APP_SURFACE=admin` chỉ bind `127.0.0.1:8088`); thêm `AppSurface` enum, middleware `EnsureSurfaceAllowsRoute` & `EnsureTokenMatchesSurface` (`surface:public` / `surface:admin`), chặn Nginx 404 biên tại `default.public.conf`, tách `router/public.js` vs `router/admin.js` qua alias Vite `@app-router` và `services/adminApi.js`, tạo `AdminNavbar.vue` và `AdminLoginView.vue`, gỡ link quản trị khỏi `AppNavbar.vue`, hạ quyền `admin` trên public (tước `authorizeOwner` & lọc `NewOrderNotification` nhưng giữ demo AI `M1..M5` & miễn rate-limit), thu hồi token cả 2 surface khi đổi role. Bằng chứng: `doc/specs/SPEC-04.5_local-admin-surface-isolation.md`, `SurfaceIsolationTest`, PHPUnit **145 test / 1,461 assertion pass**, Pint 11/11 pass, `site` & `admin-site` lint/build + bundle/route audit pass, live smoke test pass trên `https://drinks.hmmh.click` và `http://127.0.0.1:8088` ngày 2026-11-27.
 
 - [x] **SPEC-01 — Lọc cứng dị ứng, Negative Rating Penalty, Implicit Profile khi `done` & Order Weather Context**: thêm enum `AllergenTag`, 2 migration `drinks.allergens` (tự backfill 50 món) và `user_preferences.avoid_allergens`, service `DrinkAllergyFilterService` lọc cứng trước temperature/scoring/LLM (tuyệt đối không nới lỏng khi lọc hết → `allergy_filtered_empty`), phạt đánh giá 1–2 sao (`-0.35`/`-0.20`), bỏ `allergy_notes` khỏi `profile_text`, đồng bộ implicit profile sau `DB::afterCommit` khi đơn chuyển `done`, và chụp weather snapshot thật khi tạo đơn; bổ sung `usePreferenceStore`, `allergyMatcher.js`, nút gạt *"Ẩn món gây dị ứng của tôi"* trên `HomeView`, cảnh báo dị ứng trên `DrinkCard`/`DrinkDetailModal`, badge minh bạch trên `RecommendationBanner` và chọn `allergens` ở `PreferenceView`/`AdminMenuView`. Bằng chứng: `doc/specs/SPEC-01_allergy-hard-filter-and-feedback-loop.md`, PHPUnit **98 test / 422 assertion pass**, Pint 23/23 pass, `docker compose build site` (ESLint + build) pass ngày 2026-11-25.
 - [x] **UI-04 — Nâng cấp toàn diện giao diện, logo, typography & animation**: thay emoji 🧋 và favicon Vue cũ bằng logo vector SVG/ICO Smart Drink hoàn chỉnh (`AppLogo.vue`, `logo.svg`, `favicon.svg`, `favicon.ico` với cache-busting `?v=2`); sửa dứt điểm lỗi hiển thị tiếng Việt bằng bộ font **Plus Jakarta Sans** (tiêu đề/logo) và **Be Vietnam Pro** (nội dung/diacritics chuẩn xác 100%); bổ sung modal chi tiết món & lý do gợi ý AI `DrinkDetailModal.vue` khi bấm vào bất kỳ món nào (xem trọn vẹn tên, mô tả, lý do AI, tùy chọn đường/đá/ghi chú/số lượng); bổ sung animation chuyển trang trượt ngang trái/phải (`page-fade`), hiệu ứng slide-over mượt mà khi mở giỏ hàng `CartDrawer.vue` (`cart-slide` trượt từ mép phải kèm backdrop blur), drawer menu trượt trái (`navbar-drawer`), chuyển đổi danh mục đồ uống với hiệu ứng bậc thang (`staggered cascading wave 30ms`); tạo store `useRecommendationStore` lưu trữ bền vững gợi ý AI (chuyển trang/back lại không bị mất gợi ý); tự động cập nhật vị trí và thời tiết khi trình duyệt đã cấp quyền (silently query geolocation permissions); mở rộng lưới sản phẩm chính hiển thị tối thiểu 3–4 món/hàng trên desktop (`md:grid-cols-3 xl:grid-cols-4`); tích hợp thanh tìm kiếm món tức thì; nâng cấp thẻ món `DrinkCard.vue` (badge bán chạy flame, nhãn nhiệt độ, calo, hover zoom mượt); làm mới `WelcomeBanner.vue`, `RecommendationBanner.vue`, `AppNavbar.vue`, `LoginView.vue`, `RegisterView.vue`. Bằng chứng: `frontend/src/*`, `doc/UI_DESIGN_TEMPLATE.md`; Docker production build pass, kiểm tra live tại `https://drinks.hmmh.click`.
@@ -434,7 +438,7 @@ Khoảng trống test lớn nhất:
 ### 11.4 Ưu tiên P2 — bảo trì và mở rộng
 
 - [x] **CLEAN-01 — Xóa scaffold/dev runtime không dùng**: đã xóa About/Hello/Welcome/icons/counter, Vite devtools, Docker Node dev service và phpMyAdmin khỏi stack production; frontend dùng `/api` cùng origin. Bằng chứng: `frontend/src`, `frontend/package.json`, `docker-compose.yml`; lint/build trong image site.
-- [x] **DOC-02 — Viết README root chuẩn**: giới thiệu tổng quan hệ thống, kiến trúc 7 container, tính năng chi tiết của 3 nhóm đối tượng, thông tin triển khai thực tế trên Docker build tại `https://drinks.hmmh.click` với tài khoản admin vận hành `admin1@drinks.hmmh.click` / `Admin@3618`, hướng dẫn khởi chạy nhanh và danh mục tài liệu liên kết. Bằng chứng: `README.md`.
+- [x] **DOC-02 — Viết README root chuẩn**: giới thiệu tổng quan hệ thống, kiến trúc container, tính năng chi tiết của 3 nhóm đối tượng, thông tin triển khai (tài khoản admin cấu hình cục bộ, không công khai credential thật), hướng dẫn khởi chạy nhanh và danh mục tài liệu liên kết. Bằng chứng: `README.md`.
 - [ ] **AUTH-02 — Chốt chiến lược token/session**: hiện login/logout xóa toàn bộ token của user; quyết định single-device hay multi-device và sửa tests/docs.
 - [x] **MEDIA-01 — Ảnh món upload**: Admin tải JPG/PNG/WebP tối đa 5 MB, file lưu trong `backend/storage/app/public/drinks`, thay ảnh dọn file cũ, Resource trả endpoint stream public và UI có preview. Bằng chứng: migration `image_path`, upload request/controller/routes, `AdminMenuView`, `DrinkTest`.
 - [ ] **UI-02 — Self-host hoặc fallback font**: Google Fonts là network dependency; bảo đảm UI vẫn ổn offline/Docker demo.

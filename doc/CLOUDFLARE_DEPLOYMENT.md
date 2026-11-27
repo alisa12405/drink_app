@@ -14,11 +14,12 @@ Cloudflare Tunnel chỉ tạo kết nối outbound từ máy chạy Docker. Khô
 
 ## 0. Trạng thái vận hành hiện tại
 
-Hệ thống đang hoạt động trên Docker build kết nối qua Cloudflare Tunnel:
-- **Tên miền**: [https://drinks.hmmh.click](https://drinks.hmmh.click)
-- **Tài khoản quản trị viên (Admin)**:
-  - **Email**: `admin1@drinks.hmmh.click`
-  - **Mật khẩu**: `Admin@3618`
+Hệ thống đang hoạt động trên Docker build kết nối qua Cloudflare Tunnel (Dual-Surface):
+- **Trang khách hàng (Public)**: [https://drinks.hmmh.click](https://drinks.hmmh.click)
+- **Cổng Quản trị (Local trên máy host)**: `http://127.0.0.1:8088` *(không đi qua Cloudflare Tunnel)*
+- **Tài khoản quản trị viên (Admin — minh họa)**:
+  - **Email**: `admin@example.com`
+  - **Mật khẩu**: `<quản-lý-riêng-ngoài-Git>` *(tạo bằng Tinker theo [DEPLOY.md](../DEPLOY.md))*
   - **Vai trò**: `admin`
   - **Truy cập**: `/admin/users` (quản trị tài khoản), `/admin/menu` (thực đơn và ảnh món), `/admin/orders` (xử lý đơn), `/admin/reports` (báo cáo doanh thu).
 

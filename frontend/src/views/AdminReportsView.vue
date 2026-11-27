@@ -1,9 +1,9 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
 import { Banknote, BarChart3, CheckCircle2, FlaskConical, Sparkles, Target, TrendingUp } from 'lucide-vue-next'
-import { adminReportsApi } from '@/services/api'
+import { adminReportsApi } from '@/services/adminApi'
 import { getCategoryEmoji } from '@/constants/drinkOptions'
-import AppNavbar from '@/components/layout/AppNavbar.vue'
+import AdminNavbar from '@/components/layout/AdminNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import SectionHeader from '@/components/ui/SectionHeader.vue'
 import FormField from '@/components/ui/FormField.vue'
@@ -160,7 +160,7 @@ function formatCostUsd(value) {
 
 <template>
   <div class="min-h-screen bg-background">
-    <AppNavbar :cart-count="0" :show-cart="false" />
+    <AdminNavbar />
 
     <div class="max-w-[1000px] mx-auto px-4 md:px-6 py-8 flex flex-col gap-6">
       <div>

@@ -28,6 +28,8 @@ return [
 
     'env' => env('APP_ENV', 'production'),
 
+    'surface' => env('APP_SURFACE', 'all'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Debug Mode

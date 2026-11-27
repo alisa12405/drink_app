@@ -57,22 +57,6 @@ export const notificationsApi = {
   markAllRead: () => apiClient.patch('/notifications/read-all'),
 }
 
-export const adminDrinksApi = {
-  list: (params) => apiClient.get('/admin/drinks', { params }),
-  show: (id) => apiClient.get(`/admin/drinks/${id}`),
-  create: (payload) => apiClient.post('/admin/drinks', payload),
-  update: (id, payload) => apiClient.put(`/admin/drinks/${id}`, payload),
-  uploadImage: (id, image) => {
-    const formData = new FormData()
-    formData.append('image', image)
-    return apiClient.post(`/admin/drinks/${id}/image`, formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    })
-  },
-  remove: (id) => apiClient.delete(`/admin/drinks/${id}`),
-  backfillEmbeddings: (payload = {}) => apiClient.post('/admin/drinks/backfill-embeddings', payload),
-}
-
 export const preferencesApi = {
   show: () => apiClient.get('/preferences'),
   update: (payload) => apiClient.put('/preferences', payload),
@@ -88,24 +72,6 @@ export const ordersApi = {
 export const ratingsApi = {
   create: (payload) => apiClient.post('/ratings', payload),
   list: () => apiClient.get('/ratings'),
-}
-
-export const adminOrdersApi = {
-  list: (params) => apiClient.get('/admin/orders', { params }),
-  show: (id) => apiClient.get(`/admin/orders/${id}`),
-  updateStatus: (id, status) => apiClient.patch(`/admin/orders/${id}/status`, { status }),
-}
-
-export const adminUsersApi = {
-  list: (params) => apiClient.get('/admin/users', { params }),
-  update: (id, payload) => apiClient.put(`/admin/users/${id}`, payload),
-}
-
-export const adminReportsApi = {
-  bestSellingDrinks: (params) => apiClient.get('/admin/reports/best-selling-drinks', { params }),
-  recommendationEffectiveness: (params) =>
-    apiClient.get('/admin/reports/recommendation-effectiveness', { params }),
-  abComparison: (params) => apiClient.get('/admin/reports/ab-comparison', { params }),
 }
 
 export default apiClient

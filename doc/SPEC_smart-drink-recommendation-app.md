@@ -8,7 +8,7 @@
 - **Nhóm**: 4 sinh viên, phân vai Backend / AI-Recommendation / Frontend / DevOps-QA (có thể xoay ca theo sprint).
 - **Loại hệ thống**: Web app đặt đồ uống (dạng quán trà sữa/cafe), có engine gợi ý cá nhân hoá theo sở thích và ngữ cảnh (thời gian, thời tiết, nhiệt độ, lịch sử mua).
 - **Tech stack đã chốt**: Laravel 13 (PHP 8.3) backend, MySQL 8, Redis 7, Vue 3 frontend, OpenAI API (`text-embedding-3-small` + `gpt-4o-mini`), Docker + Docker Compose, Git/GitHub.
-- **Môi trường vận hành hiện tại**: Hệ thống đang chạy thực tế bằng **Docker build** tại tên miền **[https://drinks.hmmh.click](https://drinks.hmmh.click)** qua Cloudflare Tunnel; tài khoản quản trị viên vận hành là `admin1@drinks.hmmh.click` / `Admin@3618`.
+- **Môi trường vận hành hiện tại**: Hệ thống đang chạy thực tế bằng **Docker build** tại tên miền **[https://drinks.hmmh.click](https://drinks.hmmh.click)** qua Cloudflare Tunnel; Cổng Quản trị chạy cục bộ trên máy host tại `http://127.0.0.1:8088` với tài khoản quản trị cấu hình riêng ngoài mã nguồn (xem `DEPLOY.md`).
 
 ---
 

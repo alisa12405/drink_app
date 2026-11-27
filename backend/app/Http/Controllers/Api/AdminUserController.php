@@ -59,6 +59,7 @@ class AdminUserController extends Controller
                 ->pluck('id');
 
             $lockedUser = User::query()->lockForUpdate()->findOrFail($user->id);
+            $previousRole = $lockedUser->role;
             $isRemovingActiveAdmin = $lockedUser->isAdmin()
                 && $lockedUser->is_active
                 && ($nextRole !== UserRole::Admin || ! $nextIsActive);
@@ -77,7 +78,7 @@ class AdminUserController extends Controller
             ]);
             $lockedUser->save();
 
-            if (! $nextIsActive) {
+            if (! $nextIsActive || $previousRole !== $nextRole) {
                 $lockedUser->tokens()->delete();
             }
 

@@ -1,8 +1,11 @@
 <?php
 
 use App\Http\Middleware\AuthenticateSanctumIfPresent;
+use App\Http\Middleware\EnsureSurfaceAllowsRoute;
+use App\Http\Middleware\EnsureTokenMatchesSurface;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\EnsureUserIsActive;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -22,7 +25,11 @@ return Application::configure(basePath: dirname(__DIR__))
             'auth.optional' => AuthenticateSanctumIfPresent::class,
             'active' => EnsureUserIsActive::class,
             'role' => EnsureUserHasRole::class,
+            'surface' => EnsureSurfaceAllowsRoute::class,
+            'surface.token' => EnsureTokenMatchesSurface::class,
         ]);
+
+        $middleware->prependToPriorityList(AuthenticatesRequests::class, EnsureSurfaceAllowsRoute::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

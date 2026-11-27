@@ -75,7 +75,9 @@ async function openNotification(notification) {
 
   isOpen.value = false
   dismissToast(notification.id)
-  if (notification.url) await router.push(notification.url)
+  if (notification.url && router.resolve(notification.url).matched.length > 0) {
+    await router.push(notification.url)
+  }
 }
 
 async function markAllAsRead() {

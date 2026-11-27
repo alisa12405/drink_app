@@ -2,7 +2,7 @@
 
 > **Trạng thái:** `DRAFT — Chờ duyệt`  
 > **Mức ưu tiên:** `P1 — Ăn điểm cao nhất khi Demo live trước hội đồng`  
-> **Phụ thuộc:** Độc lập (có thể kết hợp trực tiếp với [SPEC-06](SPEC-06_size-topping-and-online-payment.md))  
+> **Phụ thuộc:** Khuyến nghị triển khai sau [SPEC-04.5](SPEC-04.5_local-admin-surface-isolation.md) (cô lập cổng Quản trị & KDS chạy local); có thể kết hợp trực tiếp với [SPEC-06](SPEC-06_size-topping-and-online-payment.md)  
 > **Giá trị khi bảo vệ đồ án:** Tại phòng bảo vệ, hội đồng có thể dùng điện thoại quét mã QR bàn thật → đặt món → đơn hàng lập tức nhảy sang màn hình Barista KDS kèm chuông báo trong `< 1 giây` (không cần F5/polling), và khi quầy bấm chuyển trạng thái thì điện thoại khách cập nhật tiến trình trực tiếp.
 
 ---
@@ -20,9 +20,9 @@
 ### 2.1. Hạ tầng Real-time WebSocket (Laravel Reverb)
 - **FR-05.1:** Tích hợp **Laravel Reverb** (WebSocket server chính chủ Laravel 13) + `laravel-echo` & `pusher-js` ở Vue 3 frontend.
 - **FR-05.2:** Chạy container riêng `reverb` trong `docker-compose.yml` và cấu hình Nginx proxy đường dẫn `/app` (WebSocket upgrade `Upgrade`/`Connection`) qua cùng tên miền `https://drinks.hmmh.click` (không cần mở cổng host mới, tương thích 100% với Cloudflare Tunnel).
-- **FR-05.3:** Phân tách kênh phát sóng có xác thực bảo mật:
-  - `private-admin.orders`: chỉ `admin` (và `barista` nếu mở rộng role) mới được subscribe — nhận sự kiện `OrderCreated`, `OrderStatusUpdated`, `OrderCancelled`.
-  - `private-user.{userId}.orders`: chỉ đúng chủ tài khoản nhận sự kiện cập nhật đơn hàng & thông báo mới tức thì.
+- **FR-05.3:** Phân tách kênh phát sóng có xác thực bảo mật (kết hợp `APP_SURFACE` từ [SPEC-04.5](SPEC-04.5_local-admin-surface-isolation.md)):
+  - `private-admin.orders`: chỉ xác thực qua `app-admin` (`APP_SURFACE=admin`, trên `http://127.0.0.1:8088` hoặc IP LAN nội bộ) cho `admin` (và `barista` nếu mở rộng role) — nhận sự kiện `OrderCreated`, `OrderStatusUpdated`, `OrderCancelled`. `app` public từ chối tuyệt đối kênh này (`403`).
+  - `private-user.{userId}.orders`: xác thực qua `app` (`APP_SURFACE=public`) để chủ tài khoản nhận sự kiện cập nhật đơn hàng & thông báo mới tức thì.
   - `public/signed channel order.track.{orderCode}` (dùng token tracking ngẫu nhiên 32 ký tự trả về sau khi đặt đơn): cho phép **Guest** xem tiến trình đơn hàng real-time mà không cần đăng nhập và không lộ thông tin đơn người khác.
 - **FR-05.4:** Giữ cơ chế **graceful fallback**: nếu WebSocket mất kết nối, frontend tự động kích hoạt lại polling nhẹ 15 giây và hiển thị trạng thái kết nối (*Live* / *Reconnecting*).
 
@@ -73,8 +73,9 @@ Thêm migration `add_table_and_tracking_to_orders_table.php`:
 - Không publish cổng host; chỉ mở trong Docker internal network.
 - Biến môi trường mới trong `.env.example`: `BROADCAST_CONNECTION=reverb`, `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET`, `REVERB_HOST`, `REVERB_PORT`, `REVERB_SCHEME`.
 
-### 4.2. Nginx reverse proxy (`docker/nginx/`)
-- Proxy `/app` và `/apps` sang `http://reverb:8080` với `proxy_http_version 1.1`, `Upgrade $http_upgrade`, `Connection "Upgrade"`, `proxy_read_timeout 60s`.
+### 4.2. Nginx reverse proxy (`docker/frontend/` & `docker/nginx/`)
+- Cả `site` (public qua `https://drinks.hmmh.click`) và `admin-site` (`127.0.0.1:8088` hoặc IP LAN nội bộ cho màn hình KDS) đều proxy `/app` và `/apps` sang `http://reverb:8080` với `proxy_http_version 1.1`, `Upgrade $http_upgrade`, `Connection "Upgrade"`, `proxy_read_timeout 60s`.
+- Nhờ tách surface ở [SPEC-04.5](SPEC-04.5_local-admin-surface-isolation.md), các đường dẫn quản trị (`/admin/kds`, `/admin/tables`) và kênh `private-admin.orders` chỉ hoạt động trên `admin-site`, không lộ ra domain public.
 
 ---
 

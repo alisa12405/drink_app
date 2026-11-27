@@ -16,10 +16,10 @@
 Dự án hiện đang chạy thực tế bằng **Docker build** tại tên miền: **[https://drinks.hmmh.click](https://drinks.hmmh.click)** (kết nối an toàn qua Cloudflare Tunnel).
 
 ### Thông tin tài khoản quản trị (Admin)
-Hệ thống Docker build hiện tại đã được cấu hình và vận hành với tài khoản quản trị viên:
-- **URL đăng nhập**: [https://drinks.hmmh.click/login](https://drinks.hmmh.click/login)
-- **Tài khoản**: `admin1@drinks.hmmh.click`
-- **Mật khẩu**: `Admin@3618`
+Cổng Quản trị được tách riêng và **chỉ chạy cục bộ trên máy host** để bảo mật (không truy cập được từ tên miền public):
+- **URL đăng nhập local**: `http://127.0.0.1:8088/login`
+- **Tài khoản mẫu minh họa**: `admin@example.com`
+- **Mật khẩu**: `<mật-khẩu-tự-thiết-lập-khi-triển-khai>` *(tạo hoặc đổi qua `php artisan tinker` theo hướng dẫn trong [DEPLOY.md](DEPLOY.md); không công khai thông tin đăng nhập thật trên GitHub)*
 - **Vai trò**: `admin` (toàn quyền quản trị tài khoản người dùng, menu đồ uống, xử lý đơn hàng và xem báo cáo doanh thu).
 
 *(Khách hàng có thể tự đăng ký tài khoản mới tại `/register` hoặc sử dụng chế độ Khách vãng lai để đặt món trực tiếp).*

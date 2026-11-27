@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AppSurface;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\DrinkController;
@@ -11,65 +12,83 @@ use App\Http\Controllers\Api\RecommendationController;
 use App\Http\Controllers\Api\ReportController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('auth')->group(function () {
-    Route::post('register', [AuthController::class, 'register']);
-    Route::post('login', [AuthController::class, 'login']);
+$surface = AppSurface::current();
 
-    Route::middleware(['auth:sanctum', 'active'])->group(function () {
+Route::prefix('auth')->group(function () use ($surface) {
+    if ($surface->allowsPublic()) {
+        Route::post('register', [AuthController::class, 'register'])
+            ->middleware('surface:public');
+    }
+
+    Route::post('login', [AuthController::class, 'login'])
+        ->middleware('throttle:10,1');
+
+    Route::middleware(['auth:sanctum', 'active', 'surface.token'])->group(function () {
         Route::post('logout', [AuthController::class, 'logout']);
         Route::get('me', [AuthController::class, 'me']);
     });
 });
 
-Route::get('drinks', [DrinkController::class, 'index']);
 Route::get('drinks/{drink}/image', [DrinkController::class, 'image']);
-Route::get('drinks/{drink}/related', [DrinkController::class, 'related']);
-Route::get('drinks/{drink}', [DrinkController::class, 'show']);
-Route::get('recommendation-context', [RecommendationController::class, 'context'])
-    ->middleware('throttle:60,1');
-Route::post('orders', [OrderController::class, 'store'])
-    ->middleware(['auth.optional', 'active', 'throttle:10,1']);
 
-Route::middleware(['auth:sanctum', 'active'])->group(function () {
-    Route::get('recommendations', [RecommendationController::class, 'index'])
-        ->middleware('throttle:recommendations');
-    Route::post('recommendations/ask', [RecommendationController::class, 'ask'])
-        ->middleware('throttle:recommendations');
-    Route::post('recommendations/{recommendationLog}/events', [RecommendationController::class, 'storeEvent'])
-        ->middleware('throttle:60,1');
-
+Route::middleware(['auth:sanctum', 'active', 'surface.token'])->group(function () {
     Route::get('notifications', [NotificationController::class, 'index']);
     Route::patch('notifications/read-all', [NotificationController::class, 'markAllAsRead']);
     Route::patch('notifications/{notification}/read', [NotificationController::class, 'markAsRead']);
-
-    Route::get('preferences', [PreferenceController::class, 'show']);
-    Route::put('preferences', [PreferenceController::class, 'update']);
-
-    Route::get('orders/history', [OrderController::class, 'history']);
-    Route::get('orders/{order}', [OrderController::class, 'show']);
-    Route::patch('orders/{order}/cancel', [OrderController::class, 'cancel']);
-
-    Route::post('ratings', [RatingController::class, 'store']);
-    Route::get('ratings', [RatingController::class, 'index']);
 });
 
-Route::middleware(['auth:sanctum', 'active', 'role:admin'])->prefix('admin')->group(function () {
-    Route::get('users', [AdminUserController::class, 'index']);
-    Route::put('users/{user}', [AdminUserController::class, 'update']);
+if ($surface->allowsPublic()) {
+    Route::middleware('surface:public')->group(function () {
+        Route::get('drinks', [DrinkController::class, 'index']);
+        Route::get('drinks/{drink}/related', [DrinkController::class, 'related']);
+        Route::get('drinks/{drink}', [DrinkController::class, 'show']);
+        Route::get('recommendation-context', [RecommendationController::class, 'context'])
+            ->middleware('throttle:60,1');
+        Route::post('orders', [OrderController::class, 'store'])
+            ->middleware(['auth.optional', 'active', 'surface.token', 'throttle:10,1']);
 
-    Route::get('drinks', [DrinkController::class, 'adminIndex']);
-    Route::post('drinks/backfill-embeddings', [DrinkController::class, 'backfillEmbeddings']);
-    Route::get('drinks/{drink}', [DrinkController::class, 'adminShow']);
-    Route::post('drinks', [DrinkController::class, 'store']);
-    Route::post('drinks/{drink}/image', [DrinkController::class, 'uploadImage']);
-    Route::put('drinks/{drink}', [DrinkController::class, 'update']);
-    Route::delete('drinks/{drink}', [DrinkController::class, 'destroy']);
+        Route::middleware(['auth:sanctum', 'active', 'surface.token'])->group(function () {
+            Route::get('recommendations', [RecommendationController::class, 'index'])
+                ->middleware('throttle:recommendations');
+            Route::post('recommendations/ask', [RecommendationController::class, 'ask'])
+                ->middleware('throttle:recommendations');
+            Route::post('recommendations/{recommendationLog}/events', [RecommendationController::class, 'storeEvent'])
+                ->middleware('throttle:60,1');
 
-    Route::get('orders', [OrderController::class, 'adminIndex']);
-    Route::get('orders/{order}', [OrderController::class, 'adminShow']);
-    Route::patch('orders/{order}/status', [OrderController::class, 'updateStatus']);
+            Route::get('preferences', [PreferenceController::class, 'show']);
+            Route::put('preferences', [PreferenceController::class, 'update']);
 
-    Route::get('reports/best-selling-drinks', [ReportController::class, 'bestSellingDrinks']);
-    Route::get('reports/recommendation-effectiveness', [ReportController::class, 'recommendationEffectiveness']);
-    Route::get('reports/ab-comparison', [ReportController::class, 'abComparison']);
-});
+            Route::get('orders/history', [OrderController::class, 'history']);
+            Route::get('orders/{order}', [OrderController::class, 'show']);
+            Route::patch('orders/{order}/cancel', [OrderController::class, 'cancel']);
+
+            Route::post('ratings', [RatingController::class, 'store']);
+            Route::get('ratings', [RatingController::class, 'index']);
+        });
+    });
+}
+
+if ($surface->allowsAdmin()) {
+    Route::middleware(['surface:admin', 'auth:sanctum', 'active', 'surface.token', 'role:admin'])
+        ->prefix('admin')
+        ->group(function () {
+            Route::get('users', [AdminUserController::class, 'index']);
+            Route::put('users/{user}', [AdminUserController::class, 'update']);
+
+            Route::get('drinks', [DrinkController::class, 'adminIndex']);
+            Route::post('drinks/backfill-embeddings', [DrinkController::class, 'backfillEmbeddings']);
+            Route::get('drinks/{drink}', [DrinkController::class, 'adminShow']);
+            Route::post('drinks', [DrinkController::class, 'store']);
+            Route::post('drinks/{drink}/image', [DrinkController::class, 'uploadImage']);
+            Route::put('drinks/{drink}', [DrinkController::class, 'update']);
+            Route::delete('drinks/{drink}', [DrinkController::class, 'destroy']);
+
+            Route::get('orders', [OrderController::class, 'adminIndex']);
+            Route::get('orders/{order}', [OrderController::class, 'adminShow']);
+            Route::patch('orders/{order}/status', [OrderController::class, 'updateStatus']);
+
+            Route::get('reports/best-selling-drinks', [ReportController::class, 'bestSellingDrinks']);
+            Route::get('reports/recommendation-effectiveness', [ReportController::class, 'recommendationEffectiveness']);
+            Route::get('reports/ab-comparison', [ReportController::class, 'abComparison']);
+        });
+}

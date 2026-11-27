@@ -1,7 +1,7 @@
 # Tài liệu Smart Drink
 
 > Ứng dụng đặt đồ uống thông minh có gợi ý cá nhân hóa theo sở thích và ngữ cảnh.
-> Bản triển khai production đang chạy trên **Docker build** tại [https://drinks.hmmh.click](https://drinks.hmmh.click) với tài khoản quản trị `admin1@drinks.hmmh.click` / `Admin@3618`.
+> Bản triển khai production đang chạy trên **Docker build**: trang khách tại [https://drinks.hmmh.click](https://drinks.hmmh.click) và Cổng Quản trị chạy cục bộ tại `http://127.0.0.1:8088` *(thông tin đăng nhập quản trị được cấu hình riêng ngoài Git)*.
 
 Hướng dẫn triển khai từ bản clone GitHub: [DEPLOY.md](../DEPLOY.md).
 
