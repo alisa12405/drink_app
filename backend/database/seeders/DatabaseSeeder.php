@@ -25,6 +25,9 @@ class DatabaseSeeder extends Seeder
             'email' => 'admin@example.com',
         ]);
 
-        $this->call(DrinkSeeder::class);
+        $this->call([
+            DrinkSeeder::class,
+            DiningTableSeeder::class,
+        ]);
     }
 }

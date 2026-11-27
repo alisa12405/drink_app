@@ -45,6 +45,11 @@ const router = createRouter({
       component: CheckoutView,
     },
     {
+      path: '/track/:token',
+      name: 'order-track',
+      component: () => import('../views/OrderTrackingView.vue'),
+    },
+    {
       path: '/:pathMatch(.*)*',
       redirect: { name: 'home' },
     },

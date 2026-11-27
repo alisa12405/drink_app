@@ -22,6 +22,17 @@ export const adminOrdersApi = {
   updateStatus: (id, status) => apiClient.patch(`/admin/orders/${id}/status`, { status }),
 }
 
+export const adminKdsApi = {
+  list: () => apiClient.get('/admin/kds/orders'),
+}
+
+export const adminTablesApi = {
+  list: () => apiClient.get('/admin/tables'),
+  create: (payload) => apiClient.post('/admin/tables', payload),
+  update: (id, payload) => apiClient.put(`/admin/tables/${id}`, payload),
+  remove: (id) => apiClient.delete(`/admin/tables/${id}`),
+}
+
 export const adminUsersApi = {
   list: (params) => apiClient.get('/admin/users', { params }),
   update: (id, payload) => apiClient.put(`/admin/users/${id}`, payload),

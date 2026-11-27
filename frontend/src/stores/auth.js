@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { authApi } from '@/services/api'
+import { disconnectEcho, reconnectEcho } from '@/services/echo'
 import { usePreferenceStore } from '@/stores/preference'
 
 const TOKEN_KEY = 'auth_token'
@@ -25,6 +26,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = nextUser
     localStorage.setItem(TOKEN_KEY, nextToken)
     localStorage.setItem(USER_KEY, JSON.stringify(nextUser))
+    reconnectEcho()
   }
 
   function clear() {
@@ -33,6 +35,7 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_KEY)
     usePreferenceStore().reset()
+    disconnectEcho()
   }
 
   async function login(email, password) {

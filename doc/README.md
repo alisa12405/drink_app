@@ -8,7 +8,7 @@ Hướng dẫn triển khai từ bản clone GitHub: [DEPLOY.md](../DEPLOY.md).
 | Tài liệu | Nội dung |
 |---|---|
 | [SPEC](SPEC_smart-drink-recommendation-app.md) | Phạm vi, use case, quy tắc nghiệp vụ và danh sách API |
-| [UI design](UI_DESIGN_TEMPLATE.md) | Design system, màu sắc, typography và trạng thái các màn hình Vue |
+| [UI design](UI_DESIGN_TEMPLATE.md) | Điều hướng Design System (`design-system/smart-drink/MASTER.md` + `pages/*.md`), token, typography và ánh xạ màn hình Vue |
 | [Docker](README-DOCKER.md) | Kiến trúc 7 container production, lệnh vận hành và tài khoản admin |
 | [Cloudflare](CLOUDFLARE_DEPLOYMENT.md) | Cấu hình Cloudflare Tunnel cho tên miền `drinks.hmmh.click` |
 | [Gợi ý cá nhân hóa](HUONG_DAN_TRIEN_KHAI_GOI_Y_CA_NHAN.md) | Recommendation engine (UC-04), embedding, weather và kiểm chứng |

@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { PackageOpen } from 'lucide-vue-next'
+import { MapPin, PackageOpen } from 'lucide-vue-next'
 import { adminOrdersApi } from '@/services/adminApi'
 import {
   ORDER_STATUS_LABELS,
@@ -160,6 +160,13 @@ async function changeStatus(order, status) {
               <span class="text-xs text-muted-foreground">{{ new Date(order.created_at).toLocaleString('vi-VN') }}</span>
             </div>
             <div class="flex flex-col items-end gap-1.5 shrink-0">
+              <span
+                v-if="order.table_label"
+                class="inline-flex items-center gap-1 text-xs font-bold px-2.5 py-1 rounded-full whitespace-nowrap bg-amber-50 border border-amber-200 text-amber-900"
+              >
+                <MapPin :size="12" />
+                {{ order.table_label }}
+              </span>
               <span
                 v-if="orderTypeLabel(order)"
                 class="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap bg-secondary text-secondary-foreground"

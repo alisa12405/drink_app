@@ -22,3 +22,6 @@ docker-compose.override.yml
 **/*.local
 **/*.local.*
 docker/.*/
+
+# Graphify
+/graphify-out/

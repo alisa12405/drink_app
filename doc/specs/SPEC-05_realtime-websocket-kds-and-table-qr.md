@@ -1,6 +1,6 @@
 # SPEC-05: Real-time WebSocket (Laravel Reverb), Màn hình Pha chế (Barista KDS) & Đặt món qua QR tại bàn
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE — Đã hoàn thành trên Dual-Surface Docker Stack (11 container)`  
 > **Mức ưu tiên:** `P1 — Ăn điểm cao nhất khi Demo live trước hội đồng`  
 > **Phụ thuộc:** Khuyến nghị triển khai sau [SPEC-04.5](SPEC-04.5_local-admin-surface-isolation.md) (cô lập cổng Quản trị & KDS chạy local); có thể kết hợp trực tiếp với [SPEC-06](SPEC-06_size-topping-and-online-payment.md)  
 > **Giá trị khi bảo vệ đồ án:** Tại phòng bảo vệ, hội đồng có thể dùng điện thoại quét mã QR bàn thật → đặt món → đơn hàng lập tức nhảy sang màn hình Barista KDS kèm chuông báo trong `< 1 giây` (không cần F5/polling), và khi quầy bấm chuyển trạng thái thì điện thoại khách cập nhật tiến trình trực tiếp.
@@ -121,5 +121,5 @@ Thêm migration `add_table_and_tracking_to_orders_table.php`:
 
 ## 8. Câu hỏi mở cần chốt trước khi lập trình
 
-1. **Có cần thêm vai trò riêng `barista` không?** Hiện hệ thống có 2 role `customer` và `admin`. Có muốn thêm role `barista` (chỉ được vào `/admin/kds` và đổi trạng thái đơn, không xem doanh thu/quản lý user) hay dùng luôn `admin` cho gọn?
-2. **In mã QR mẫu khi bảo vệ:** Bạn có muốn tạo sẵn seeder 10 bàn (`B01`–`B10`) để có thể in ngay 2–3 thẻ QR đặt lên bàn hội đồng lúc bảo vệ không?
+1. **Có cần thêm vai trò riêng `barista` không?** -> **Đã chốt: Không cần** — dùng trực tiếp role `admin` trên Cổng Quản trị Local (`http://127.0.0.1:8088/admin/kds`).
+2. **In mã QR mẫu khi bảo vệ:** -> **Đã chốt: Có** — đã tạo `DiningTableSeeder` idempotent nạp sẵn 10 bàn (`B01`–`B10`).

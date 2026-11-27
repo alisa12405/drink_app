@@ -62,8 +62,13 @@ export const preferencesApi = {
   update: (payload) => apiClient.put('/preferences', payload),
 }
 
+export const tablesApi = {
+  show: (code) => apiClient.get(`/tables/${encodeURIComponent(code)}`),
+}
+
 export const ordersApi = {
   create: (payload) => apiClient.post('/orders', payload),
+  track: (token) => apiClient.get(`/orders/track/${encodeURIComponent(token)}`),
   history: (params) => apiClient.get('/orders/history', { params }),
   show: (id) => apiClient.get(`/orders/${id}`),
   cancel: (id) => apiClient.patch(`/orders/${id}/cancel`),

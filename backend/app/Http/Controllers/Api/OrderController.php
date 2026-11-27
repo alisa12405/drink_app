@@ -5,12 +5,17 @@ namespace App\Http\Controllers\Api;
 use App\Enums\AppSurface;
 use App\Enums\IceLevel;
 use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Enums\SugarLevel;
 use App\Enums\TemperatureType;
+use App\Events\OrderCreated;
+use App\Events\OrderStatusUpdated;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Order\StoreOrderRequest;
 use App\Http\Requests\Order\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
+use App\Http\Resources\OrderTrackingResource;
+use App\Models\DiningTable;
 use App\Models\Drink;
 use App\Models\Order;
 use App\Models\User;
@@ -55,22 +60,40 @@ class OrderController extends Controller
             }
         }
 
-        $order = DB::transaction(function () use ($request, $user, $preference, $now, $lat, $lon, $weather) {
+        $tableCode = $request->validated('table_code');
+        $table = $tableCode !== null
+            ? DiningTable::query()->where('code', $tableCode)->where('is_active', true)->first()
+            : null;
+        $orderType = $table !== null
+            ? OrderType::DineIn->value
+            : $request->validated('order_type');
+
+        $order = DB::transaction(function () use ($request, $user, $preference, $now, $lat, $lon, $weather, $table, $orderType) {
+            $snapshot = [
+                'hour' => (int) $now->format('G'),
+                'weather' => $weather['weather'] ?? null,
+                'temperature' => $weather['temperature'] ?? null,
+                'weather_captured_at' => $weather !== null ? $now->toIso8601String() : null,
+                'order_type' => $orderType,
+                'occasion' => $request->validated('occasion'),
+                'lat' => $lat,
+                'lon' => $lon,
+            ];
+
+            if ($table !== null) {
+                $snapshot['table_code'] = $table->code;
+                $snapshot['table_label'] = $table->name;
+            }
+
             $order = Order::query()->create([
                 'user_id' => $user?->id,
+                'dining_table_id' => $table?->id,
+                'table_label' => $table?->name,
+                'tracking_token' => bin2hex(random_bytes(16)),
                 'customer_name' => $user?->name ?? trim((string) $request->validated('customer_name')),
                 'status' => OrderStatus::Pending,
                 'total_price' => 0,
-                'context_snapshot' => [
-                    'hour' => (int) $now->format('G'),
-                    'weather' => $weather['weather'] ?? null,
-                    'temperature' => $weather['temperature'] ?? null,
-                    'weather_captured_at' => $weather !== null ? $now->toIso8601String() : null,
-                    'order_type' => $request->validated('order_type'),
-                    'occasion' => $request->validated('occasion'),
-                    'lat' => $lat,
-                    'lon' => $lon,
-                ],
+                'context_snapshot' => $snapshot,
             ]);
 
             $total = 0;
@@ -109,7 +132,10 @@ class OrderController extends Controller
 
         $this->notifyOrderCreated($order, $user);
 
-        return (new OrderResource($order->load('items.drink')))
+        $order->load('items.drink');
+        $this->broadcastSafely(new OrderCreated($order), $order->id);
+
+        return (new OrderResource($order))
             ->response()
             ->setStatusCode(201);
     }
@@ -148,9 +174,13 @@ class OrderController extends Controller
             'Chỉ có thể huỷ đơn khi đang ở trạng thái chờ xác nhận.',
         );
 
+        $previousStatus = $order->status->value;
         $order->update(['status' => OrderStatus::Cancelled]);
 
-        return new OrderResource($order->load('items.drink'));
+        $order->load('items.drink');
+        $this->broadcastSafely(new OrderStatusUpdated($order, $previousStatus), $order->id);
+
+        return new OrderResource($order);
     }
 
     private function authorizeOwner(Order $order, User $user): void
@@ -204,6 +234,8 @@ class OrderController extends Controller
             "Không thể chuyển đơn từ trạng thái '{$order->status->value}' sang '{$targetStatus->value}'.",
         );
 
+        $previousStatus = $order->status->value;
+
         DB::transaction(function () use ($order, $targetStatus): void {
             $order->update(['status' => $targetStatus]);
 
@@ -236,7 +268,50 @@ class OrderController extends Controller
             }
         }
 
-        return new OrderResource($order->load(['user:id,name,email', 'items.drink']));
+        $order->load(['user:id,name,email', 'items.drink']);
+        $this->broadcastSafely(new OrderStatusUpdated($order, $previousStatus), $order->id);
+
+        return new OrderResource($order);
+    }
+
+    /**
+     * Public: theo dõi tiến trình đơn hàng bằng tracking_token.
+     */
+    public function track(string $trackingToken): OrderTrackingResource
+    {
+        $order = Order::query()
+            ->where('tracking_token', $trackingToken)
+            ->with('items.drink')
+            ->firstOrFail();
+
+        return new OrderTrackingResource($order);
+    }
+
+    /**
+     * Admin KDS: lấy toàn bộ đơn pending, confirmed (FIFO) và done trong 30 phút gần nhất.
+     */
+    public function kdsIndex(): AnonymousResourceCollection
+    {
+        $now = now();
+        $activeOrders = Order::query()
+            ->with(['user:id,name,email', 'items.drink'])
+            ->whereIn('status', [OrderStatus::Pending->value, OrderStatus::Confirmed->value])
+            ->oldest('created_at')
+            ->get();
+
+        $recentDoneOrders = Order::query()
+            ->with(['user:id,name,email', 'items.drink'])
+            ->where('status', OrderStatus::Done->value)
+            ->where('updated_at', '>=', $now->copy()->subMinutes(30))
+            ->latest('updated_at')
+            ->get();
+
+        return OrderResource::collection($activeOrders->merge($recentDoneOrders))
+            ->additional([
+                'meta' => [
+                    'server_time' => $now->toIso8601String(),
+                ],
+            ]);
     }
 
     private function resolveServingTemperature(Drink $drink, ?string $requested, mixed $weatherTemperature): string
@@ -271,6 +346,19 @@ class OrderController extends Controller
         } catch (\Throwable $exception) {
             Log::warning('Could not create order notifications.', [
                 'order_id' => $order->id,
+                'exception' => $exception::class,
+            ]);
+        }
+    }
+
+    private function broadcastSafely(object $event, int $orderId): void
+    {
+        try {
+            event($event);
+        } catch (\Throwable $exception) {
+            Log::warning('Could not broadcast order event.', [
+                'order_id' => $orderId,
+                'event' => $event::class,
                 'exception' => $exception::class,
             ]);
         }

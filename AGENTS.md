@@ -1,7 +1,7 @@
 # Smart Drink — Project Guide & Task Tracker for Coding Agents
 
 > Cập nhật theo lần rà soát repository ngày **2026-11-27**, branch `fix`.
-> Dự án chạy thực tế theo kiến trúc **Dual-Surface Docker Stack** (10 container): trang khách hàng public tại [https://drinks.hmmh.click](https://drinks.hmmh.click) (`APP_SURFACE=public`), còn Cổng Quản trị chạy cục bộ trên máy host tại `http://127.0.0.1:8088` (`APP_SURFACE=admin`) với tài khoản quản trị được khởi tạo cục bộ (không lưu mật khẩu thật trong repository; xem `DEPLOY.md`).
+> Dự án chạy thực tế theo kiến trúc **Dual-Surface Docker Stack** (11 container, gồm `reverb` WebSocket): trang khách hàng public tại [https://drinks.hmmh.click](https://drinks.hmmh.click) (`APP_SURFACE=public`), còn Cổng Quản trị chạy cục bộ trên máy host tại `http://127.0.0.1:8088` (`APP_SURFACE=admin`) với tài khoản quản trị được khởi tạo cục bộ (không lưu mật khẩu thật trong repository; xem `DEPLOY.md`).
 > Đây là điểm bắt đầu dành cho mọi coding agent. Đọc file này trước khi sửa code, sau đó đọc tài liệu và file nguồn liên quan trực tiếp đến task.
 
 ## 1. Mục tiêu và cách dùng tài liệu
@@ -17,7 +17,7 @@ Thứ tự ưu tiên khi các nguồn không đồng nhất:
 1. Yêu cầu mới nhất của người dùng.
 2. `doc/SPEC_smart-drink-recommendation-app.md` cho phạm vi và quy tắc nghiệp vụ.
 3. Migration, route và code đang chạy cho trạng thái hiện thực thực tế.
-4. `doc/database/*.md`, `doc/UI_DESIGN_TEMPLATE.md`, README cho giải thích thiết kế.
+4. `design-system/smart-drink/MASTER.md` (`+ pages/*.md`), `doc/UI_DESIGN_TEMPLATE.md`, `doc/database/*.md`, README cho giải thích thiết kế.
 
 Không xem tài liệu cũ là bằng chứng một tính năng đã chạy. Một task chỉ được đánh dấu `[x]` khi code, migration/API/UI liên quan đã hoàn tất và kiểm thử phù hợp đã pass.
 
@@ -29,7 +29,7 @@ Trước khi coding:
 - Đọc task trong mục 11, các acceptance criteria, route/controller/service/model/test liên quan.
 - Nếu sửa backend, đọc thêm `backend/AGENTS.md`. File này hiện yêu cầu PHP, Composer và Laravel Boost trước khi thay đổi application code.
 - Nếu sửa schema, đối chiếu cả migration thực tế lẫn `doc/database/DATABASE_SCHEMA.md` và `doc/database/tables/*.md`.
-- Nếu thay đổi UI lớn, cập nhật `doc/UI_DESIGN_TEMPLATE.md` trong cùng lượt làm việc theo quy tắc ở đầu file đó.
+- Nếu thay đổi UI lớn, đọc trước `design-system/smart-drink/MASTER.md` (+ `design-system/smart-drink/pages/*.md` tương ứng) và cập nhật cùng `doc/UI_DESIGN_TEMPLATE.md` trong lượt làm việc đó.
 - Không đọc/ghi lại giá trị thật từ `.env`; chỉ tài liệu hoá tên biến từ `.env.example`.
 
 Trong khi coding:
@@ -183,7 +183,8 @@ users 1 ── * notifications
 | `users` | name, email, hashed password, role, is_active | email unique; role customer/admin; inactive không đăng nhập được |
 | `user_preferences` | taste tags, default sugar/ice, allergy, profile text/vector | `user_id` unique, cascade khi xóa user |
 | `drinks` | nội dung, category, price, temperature, tags, image URL/path, availability, vector | soft delete; upload ảnh lưu disk public; public chỉ thấy available và chưa xóa |
-| `orders` | nullable user, customer name, status, total, context snapshot | guest dùng `user_id=null`; giá/ngữ cảnh/tên là snapshot |
+| `orders` | nullable user, dining_table_id, table_label, tracking_token, customer name, status, total, context snapshot | guest dùng `user_id=null`; giá/ngữ cảnh/tên/nhãn bàn là snapshot; `tracking_token` 32 ký tự |
+| `dining_tables` | code (unique), name, capacity, is_active | QR bàn (`B01`–`B10`); không xoá khi còn đơn `pending`/`confirmed` |
 | `order_items` | drink, quantity, sugar, ice, note, unit price, subtotal | giữ giá lúc mua; cascade theo order, restrict drink |
 | `ratings` | user/drink/order, 1–5, comment | unique `(user_id, order_id, drink_id)`; chỉ đơn done; không sửa sau khi gửi |
 | `recommendation_logs` | context, candidates, final rank, explanation | append-only, không có `updated_at` |
@@ -216,6 +217,9 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | GET | `/api/drinks` | Public | optional `category`; chỉ available |
 | GET | `/api/drinks/{drink}` | Public | 404 nếu unavailable |
 | GET | `/api/drinks/{drink}/image` | Public | stream ảnh upload của món |
+| GET | `/api/tables/{code}` | Public | xác thực bàn đang hoạt động khi quét QR |
+| GET | `/api/orders/track/{trackingToken}` | Public (30/phút) | theo dõi tiến trình đơn real-time cho Guest/Customer (ẩn PII) |
+| POST | `/api/broadcasting/auth` | User + surface | xác thực kênh `private-admin.orders` (admin) và `private-user.{id}.orders` (public) |
 | GET | `/api/recommendation-context` | Public | giờ/thời tiết/gợi ý chung; optional lat/lon |
 | POST | `/api/orders` | Public + optional Sanctum | guest bắt buộc `customer_name`; token hợp lệ gắn order với user |
 
@@ -241,7 +245,9 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | POST | `/api/admin/drinks/{drink}/image` | upload JPG/PNG/WebP tối đa 5 MB |
 | GET | `/api/admin/orders` | optional status/user_id; phân trang 15 |
 | GET | `/api/admin/orders/{order}` | chi tiết + customer |
-| PATCH | `/api/admin/orders/{order}/status` | chuyển trạng thái hợp lệ |
+| PATCH | `/api/admin/orders/{order}/status` | chuyển trạng thái hợp lệ (phát event WebSocket) |
+| GET | `/api/admin/kds/orders` | hàng đợi Barista KDS (`pending`, `confirmed`, `done` 30 phút gần nhất) |
+| GET/POST/PUT/DELETE | `/api/admin/tables` | CRUD bàn & sinh/in mã QR |
 | GET | `/api/admin/reports/best-selling-drinks` | optional from/to/limit; mỗi món có `average_rating` theo thời điểm tạo đánh giá trong khoảng lọc |
 | GET | `/api/admin/reports/recommendation-effectiveness` | optional from/to/window_hours/limit |
 | GET | `/api/admin/users` | optional search/role/status; phân trang 15 |
@@ -255,10 +261,13 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | `/` | context chung + menu + cart | `public` |
 | `/preferences` | preference form | `public` · authenticated |
 | `/checkout` | cart/checkout/confirmation | `public` |
+| `/track/:token` | `OrderTrackingView` (live WS stepper) | `public` |
 | `/orders` | history/cancel/rating | `public` · authenticated |
 | `/login` | `AdminLoginView` | `admin` (`127.0.0.1:8088`) · guest |
-| `/admin/menu` | menu CRUD | `admin` (`127.0.0.1:8088`) · admin |
 | `/admin/orders` | order operations | `admin` (`127.0.0.1:8088`) · admin |
+| `/admin/kds` | `AdminKdsView` (Kanban pha chế live + chuông) | `admin` (`127.0.0.1:8088`) · admin |
+| `/admin/tables` | `AdminTablesView` (CRUD bàn + in mã QR) | `admin` (`127.0.0.1:8088`) · admin |
+| `/admin/menu` | menu CRUD | `admin` (`127.0.0.1:8088`) · admin |
 | `/admin/reports` | reports | `admin` (`127.0.0.1:8088`) · admin |
 | `/admin/users` | `AdminUsersView` | `admin` (`127.0.0.1:8088`) · admin |
 
@@ -312,10 +321,11 @@ Biến môi trường OpenAI/Weather đã được khai báo trong root/backend 
 - 2026-11-01: rà soát toàn bộ dự án và cập nhật tài liệu (.md); hệ thống chạy thực tế trên Docker build tại `https://drinks.hmmh.click` (tài khoản quản trị cấu hình cục bộ, đã gỡ khỏi tài liệu public); hoàn thiện `README.md` gốc chuẩn (DOC-02), bổ sung tài liệu `notifications` và cập nhật đồng bộ các tài liệu triển khai/vận hành.
 - 2026-11-25: hoàn thành SPEC-01 (lọc cứng dị ứng `AllergenTag`/`DrinkAllergyFilterService`, phạt negative rating, đồng bộ implicit profile khi đơn `done`, lưu weather snapshot thật vào đơn hàng và nút gạt/cảnh báo dị ứng ở frontend). Full PHPUnit trên Docker image PHP 8.3 (SQLite in-memory) **98 test / 422 assertion pass**; Laravel Pint pass 23/23 file thay đổi; `docker compose build site` (ESLint + Vite production build) pass. Chưa chạy migration trực tiếp lên container MySQL đang chạy.
 - 2026-11-27: hoàn thành SPEC-04.5 (tách biệt Dual-Surface Docker Stack 10 container: trang public `https://drinks.hmmh.click` với `APP_SURFACE=public`/`VITE_APP_SURFACE=public` chặn 404 `/admin` & `/api/admin*`, bundle JS sạch 100% code admin, giữ chế độ demo AI cho tài khoản admin nhưng tước quyền xem/hủy đơn người khác và ẩn `NewOrderNotification`; Cổng Quản trị Local tại `http://127.0.0.1:8088` với `app-admin`/`webserver-admin`/`admin-site`). Full PHPUnit **145 test / 1,461 assertion pass**; Pint 11/11 pass; `docker compose build site admin-site` (Oxlint + ESLint + Vite build) pass; bundle & route audit sạch; triển khai đủ 10 container và live smoke test pass trên cả 2 URL.
+- 2026-11-27: hoàn thành SPEC-05 (Laravel Reverb WebSocket server container `reverb`, `/app` proxy tại Nginx, `OrderCreated` / `OrderStatusUpdated`, `dining_tables` + `DiningTableSeeder` 10 bàn `B01`–`B10`, Barista KDS `/admin/kds`, Quản lý bàn & In QR `/admin/tables`, quét QR `?table=B01` & `/track/:token` cho Guest/Customer, Echo + fallback polling 15s). Full PHPUnit trên image PHP 8.3 **153 test / 1,536 assertion pass**; Laravel Pint 25/25 + `RealtimeBroadcastTest` pass; `docker compose build site admin-site` (Oxlint + ESLint + Vite build) + audit bundle sạch (`CLEAN_PUBLIC_BUNDLE`); stack 11 container up/healthy, MySQL đã chạy migration + `DiningTableSeeder`, live smoke & WebSocket upgrade `/app` pass trên cả 2 surface.
 
 ## 10. Test map hiện có
 
-Backend hiện có **145 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
+Backend hiện có **153 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation, TableAndTracking, RealtimeBroadcast và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
 
 | Test file | Bao phủ |
 |---|---|
@@ -331,6 +341,8 @@ Backend hiện có **145 test methods** chạy pass (bao gồm feature tests cho
 | `NotificationTest.php` | thông báo admin/customer/guest, ownership/read và cập nhật trạng thái đơn |
 | `AdminUserTest.php` | phân quyền, tìm/lọc, chỉnh sửa, vô hiệu hóa/thu hồi token, chặn phiên inactive, tự khóa và email trùng |
 | `EmbeddingJobTest.php` | nguồn embedding, ghi/xóa vector, record đã xóa |
+| `TableAndTrackingTest.php` | CRUD bàn QR, tra cứu `?table=`, snapshot đơn + `tracking_token`, KDS queue và `DiningTableSeeder` |
+| `RealtimeBroadcastTest.php` | dispatch `OrderCreated`/`OrderStatusUpdated` và phân quyền kênh Echo theo Dual-Surface |
 | `Unit/Services/EmbeddingServiceTest.php` | cosine edge cases, response hợp lệ và malformed |
 | `Unit/Services/WeatherServiceTest.php` | normalize/cache và provider failure fallback |
 | `Unit/Services/DrinkAllergyFilterServiceTest.php` | suy luận `AllergenTag` (gồm ngoại lệ sữa yến mạch/đậu đỏ), lọc cứng theo tag + ghi chú tiếng Việt và không nới lỏng |
@@ -343,6 +355,8 @@ Khoảng trống test lớn nhất:
 ## 11. Task tracker
 
 ### 11.1 Đã hoàn thành trong code
+
+- [x] **SPEC-05 — Real-time WebSocket (Laravel Reverb), Màn hình Pha chế (Barista KDS) & Đặt món qua QR tại bàn**: tích hợp `laravel/reverb` chạy trên container riêng `reverb` (11 container Stack, không mở cổng host mới), cấu hình Nginx proxy `/app` trên cả `site` và `admin-site`, kích hoạt `/api/broadcasting/auth` trong `bootstrap/app.php` + `routes/channels.php` cô lập theo Dual-Surface (`private-admin.orders` chỉ cho admin trên `APP_SURFACE=admin`, từ chối 403 trên `public`; `private-user.{id}.orders` cho chủ đơn trên `public`; `order.track.{token}` cho Guest), phát `OrderCreated`/`OrderStatusUpdated` qua `ShouldBroadcastNow` an toàn (không chứa PII); tạo bảng `dining_tables`, `DiningTableSeeder` (10 bàn `B01`–`B10`), mở rộng `orders` (`dining_table_id`, `table_label`, `tracking_token`), CRUD bàn & KDS FIFO API `/api/admin/kds/orders` & `/api/admin/tables*`, public `/api/tables/{code}` & `/api/orders/track/{trackingToken}`; frontend thêm `laravel-echo`/`pusher-js`/`qrcode` (`echo.js`, `useTableStore`, `AdminKdsView.vue` Kanban 3 cột + chuông Web Audio + nút `>= 48px`, `AdminTablesView.vue` tải PNG & in hàng loạt A4, `OrderTrackingView.vue` live stepper + fallback polling 15s, banner bàn QR trong `HomeView`/`CheckoutView`, cập nhật realtime `NotificationCenter`/`OrderHistoryView`). Bằng chứng: `doc/specs/SPEC-05_realtime-websocket-kds-and-table-qr.md`, `TableAndTrackingTest`, `RealtimeBroadcastTest`, PHPUnit **153 test / 1,536 assertion pass**, Pint 25/25 pass, `docker compose build site admin-site` + bundle audit sạch (`CLEAN_PUBLIC_BUNDLE`), 11/11 container healthy & live WebSocket/API smoke test pass ngày 2026-11-27.
 
 - [x] **SPEC-04.5 — Tách biệt Cổng Quản trị chạy Local trên Máy Host (`127.0.0.1:8088`)**: áp dụng kiến trúc Dual-Surface Docker Stack 10 container (`site`/`webserver`/`app` với `APP_SURFACE=public` phục vụ khách hàng qua Cloudflare Tunnel; `admin-site`/`webserver-admin`/`app-admin` với `APP_SURFACE=admin` chỉ bind `127.0.0.1:8088`); thêm `AppSurface` enum, middleware `EnsureSurfaceAllowsRoute` & `EnsureTokenMatchesSurface` (`surface:public` / `surface:admin`), chặn Nginx 404 biên tại `default.public.conf`, tách `router/public.js` vs `router/admin.js` qua alias Vite `@app-router` và `services/adminApi.js`, tạo `AdminNavbar.vue` và `AdminLoginView.vue`, gỡ link quản trị khỏi `AppNavbar.vue`, hạ quyền `admin` trên public (tước `authorizeOwner` & lọc `NewOrderNotification` nhưng giữ demo AI `M1..M5` & miễn rate-limit), thu hồi token cả 2 surface khi đổi role. Bằng chứng: `doc/specs/SPEC-04.5_local-admin-surface-isolation.md`, `SurfaceIsolationTest`, PHPUnit **145 test / 1,461 assertion pass**, Pint 11/11 pass, `site` & `admin-site` lint/build + bundle/route audit pass, live smoke test pass trên `https://drinks.hmmh.click` và `http://127.0.0.1:8088` ngày 2026-11-27.
 

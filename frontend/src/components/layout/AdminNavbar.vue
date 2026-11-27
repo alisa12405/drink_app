@@ -3,9 +3,11 @@ import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import {
   ChartColumn,
+  ChefHat,
   ClipboardList,
   LogOut,
   Menu,
+  QrCode,
   Shield,
   Users,
   Utensils,
@@ -26,6 +28,8 @@ let previousOverflow = ''
 
 const adminLinks = [
   { name: 'admin-orders', label: 'Đơn hàng', fullLabel: 'Quản lý đơn hàng', icon: ClipboardList },
+  { name: 'admin-kds', label: 'Pha chế (KDS)', fullLabel: 'Màn hình pha chế (KDS)', icon: ChefHat },
+  { name: 'admin-tables', label: 'Bàn & QR', fullLabel: 'Quản lý bàn & QR', icon: QrCode },
   { name: 'admin-menu', label: 'Menu', fullLabel: 'Quản lý menu', icon: Utensils },
   { name: 'admin-reports', label: 'Báo cáo', fullLabel: 'Báo cáo doanh thu', icon: ChartColumn },
   { name: 'admin-users', label: 'Tài khoản', fullLabel: 'Quản lý tài khoản', icon: Users },
@@ -85,7 +89,7 @@ async function logout() {
 </script>
 
 <template>
-  <header class="bg-card/95 backdrop-blur-md shadow-xs sticky top-0 z-50 border-b border-border/80">
+  <header class="bg-card/95 backdrop-blur-md shadow-xs sticky top-0 z-50 border-b border-border/80 print:hidden">
     <div class="max-w-[1700px] mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-18 flex items-center justify-between gap-4">
       <!-- Left: Drawer Toggle + Logo + Local Admin Badge -->
       <div class="flex items-center gap-3 min-w-0">

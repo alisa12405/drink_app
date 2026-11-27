@@ -1,10 +1,14 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Bell, CheckCheck, PackageCheck, ShoppingBag, X } from 'lucide-vue-next'
 import { notificationsApi } from '@/services/api'
+import { echoConnectionState, getEcho } from '@/services/echo'
+import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
+const auth = useAuthStore()
+const isAdminSurface = import.meta.env.VITE_APP_SURFACE === 'admin'
 const notifications = ref([])
 const unreadCount = ref(0)
 const isOpen = ref(false)
@@ -13,6 +17,9 @@ const toasts = ref([])
 const knownIds = new Set()
 let initialized = false
 let pollTimer
+let activeChannel = null
+let activeEventName = ''
+let activeHandler = null
 
 function iconFor(kind) {
   return kind === 'new_order' ? ShoppingBag : PackageCheck
@@ -90,12 +97,68 @@ async function markAllAsRead() {
   unreadCount.value = 0
 }
 
-onMounted(() => {
-  void loadNotifications({ showNewToasts: false })
-  pollTimer = window.setInterval(() => void loadNotifications(), 10_000)
+function teardownRealtime() {
+  if (activeChannel && activeEventName && activeHandler) {
+    activeChannel.stopListening(activeEventName, activeHandler)
+  }
+  activeChannel = null
+  activeEventName = ''
+  activeHandler = null
+}
+
+function setupRealtime() {
+  teardownRealtime()
+  const echo = getEcho()
+  if (!echo) return
+
+  if (isAdminSurface) {
+    activeChannel = echo.private('admin.orders')
+    activeEventName = '.order.created'
+    activeHandler = () => {
+      void loadNotifications({ showNewToasts: true })
+    }
+    activeChannel.listen(activeEventName, activeHandler)
+    return
+  }
+
+  const userId = auth.user?.id
+  if (!userId) return
+
+  activeChannel = echo.private(`user.${userId}.orders`)
+  activeEventName = '.order.status.updated'
+  activeHandler = () => {
+    void loadNotifications({ showNewToasts: true })
+  }
+  activeChannel.listen(activeEventName, activeHandler)
+}
+
+function restartPollingTimer() {
+  window.clearInterval(pollTimer)
+  const intervalMs = echoConnectionState.value === 'connected' ? 60_000 : 15_000
+  pollTimer = window.setInterval(() => void loadNotifications(), intervalMs)
+}
+
+watch(echoConnectionState, () => {
+  restartPollingTimer()
 })
 
-onBeforeUnmount(() => window.clearInterval(pollTimer))
+watch(
+  () => auth.user?.id,
+  () => {
+    setupRealtime()
+  },
+)
+
+onMounted(() => {
+  void loadNotifications({ showNewToasts: false })
+  setupRealtime()
+  restartPollingTimer()
+})
+
+onBeforeUnmount(() => {
+  window.clearInterval(pollTimer)
+  teardownRealtime()
+})
 </script>
 
 <template>

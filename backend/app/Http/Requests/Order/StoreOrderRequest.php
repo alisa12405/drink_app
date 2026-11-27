@@ -15,6 +15,18 @@ class StoreOrderRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $tableCode = $this->input('table_code');
+
+        if (is_string($tableCode)) {
+            $trimmed = strtoupper(trim($tableCode));
+            $this->merge([
+                'table_code' => $trimmed === '' ? null : $trimmed,
+            ]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -27,6 +39,12 @@ class StoreOrderRequest extends FormRequest
                 'string',
                 'min:2',
                 'max:100',
+            ],
+            'table_code' => [
+                'nullable',
+                'string',
+                'max:20',
+                Rule::exists('dining_tables', 'code')->where('is_active', true),
             ],
             'items' => ['required', 'array', 'min:1'],
             'items.*.drink_id' => [
@@ -53,6 +71,7 @@ class StoreOrderRequest extends FormRequest
     {
         return [
             'items.*.drink_id.exists' => 'Món đã chọn không tồn tại hoặc hiện không còn phục vụ.',
+            'table_code.exists' => 'Mã bàn không tồn tại hoặc hiện đang tạm ngưng phục vụ.',
         ];
     }
 }

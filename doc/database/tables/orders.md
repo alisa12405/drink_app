@@ -10,6 +10,9 @@ Lưu đơn hàng của khách — phục vụ UC-05 (đặt đồ uống), UC-06
 |---|---|---|---|---|---|
 | `id` | BIGINT UNSIGNED | NO | AUTO_INCREMENT | PK | Khoá chính |
 | `user_id` | BIGINT UNSIGNED | YES | NULL | FK → `users.id`, INDEX | Chủ đơn đăng nhập; `NULL` với khách vãng lai |
+| `dining_table_id` | BIGINT UNSIGNED | YES | NULL | FK → `dining_tables.id` (`nullOnDelete`) | Bàn phục vụ (khi đặt qua QR tại bàn hoặc chọn tại quán) |
+| `table_label` | VARCHAR(100) | YES | NULL | | Snapshot tên bàn tại thời điểm đặt đơn |
+| `tracking_token` | VARCHAR(64) | YES | NULL | UNIQUE | Token ngẫu nhiên 32 ký tự hex theo dõi tiến trình đơn real-time |
 | `customer_name` | VARCHAR(100) | YES | NULL | | Snapshot tên hiển thị của customer/guest lúc đặt |
 | `status` | ENUM('pending','confirmed','done','cancelled') | NO | `'pending'` | INDEX | Trạng thái đơn hàng |
 | `total_price` | DECIMAL(10,2) | NO | | | Tổng tiền = Σ(`order_items.subtotal`) |

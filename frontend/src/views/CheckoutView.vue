@@ -1,11 +1,12 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
-import { CheckCircle2, Minus, Plus, ShoppingBag, Sparkles, Trash2 } from 'lucide-vue-next'
+import { CheckCircle2, MapPin, Minus, Plus, Radio, ShoppingBag, Sparkles, Trash2 } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { usePreferenceStore } from '@/stores/preference'
 import { useRecommendationStore } from '@/stores/recommendation'
+import { useTableStore } from '@/stores/table'
 import { drinksApi, ordersApi } from '@/services/api'
 import {
   SUGAR_OPTIONS,
@@ -27,6 +28,7 @@ const auth = useAuthStore()
 const cart = useCartStore()
 const preferenceStore = usePreferenceStore()
 const recStore = useRecommendationStore()
+const tableStore = useTableStore()
 
 function onItemServingTemperatureChange(item) {
   if (item.serving_temperature === 'hot') {
@@ -80,8 +82,23 @@ onMounted(() => {
     router.replace({ name: 'home' })
     return
   }
+  if (tableStore.activeTable) {
+    orderType.value = 'dine_in'
+  }
   void loadRelatedForCart(primaryCartDrinkId.value)
 })
+
+function switchToTakeaway() {
+  orderType.value = 'takeaway'
+  tableStore.clearTable()
+}
+
+function selectOrderType(value) {
+  orderType.value = value
+  if (value === 'takeaway' && tableStore.activeTable) {
+    tableStore.clearTable()
+  }
+}
 
 watch(primaryCartDrinkId, (nextId, prevId) => {
   if (nextId && nextId !== prevId) {
@@ -111,6 +128,9 @@ async function confirmOrder() {
   try {
     const { data } = await ordersApi.create({
       ...(!auth.isAuthenticated ? { customer_name: guestName.value.trim() } : {}),
+      ...(orderType.value === 'dine_in' && tableStore.activeTable
+        ? { table_code: tableStore.activeTable.code }
+        : {}),
       items: cart.items.map((item) => ({
         drink_id: item.drink_id,
         quantity: item.quantity,
@@ -129,6 +149,9 @@ async function confirmOrder() {
     cart.clear()
     step.value = 'confirmed'
   } catch (error) {
+    if (error.response?.data?.errors?.table_code) {
+      tableStore.clearTable()
+    }
     errorMessage.value = error.response?.data?.message || 'Đặt hàng thất bại. Vui lòng thử lại.'
   } finally {
     isSubmitting.value = false
@@ -141,6 +164,11 @@ function goHome() {
 
 function goToOrderHistory() {
   router.push({ name: 'order-history' })
+}
+
+function goToLiveTracking() {
+  if (!lastOrder.value?.tracking_token) return
+  router.push({ name: 'order-track', params: { token: lastOrder.value.tracking_token } })
 }
 </script>
 
@@ -164,13 +192,23 @@ function goToOrderHistory() {
           Đơn hàng của bạn đã được ghi nhận và đang chờ quán xác nhận.
         </p>
         <p class="text-sm text-muted-foreground mb-1">
-          Mã đơn <span class="font-semibold text-foreground">#{{ lastOrder?.id }}</span>
+          Mã đơn <span class="font-mono font-semibold text-foreground">#{{ lastOrder?.id }}</span>
         </p>
-        <p class="text-lg font-bold text-primary mb-8">
+        <p v-if="lastOrder?.table_label" class="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-secondary px-3 py-1 rounded-full mb-2">
+          <MapPin :size="13" />
+          {{ lastOrder.table_label }}
+        </p>
+        <p class="font-mono tabular-nums text-lg font-bold text-primary mb-8">
           {{ Number(lastOrder?.total_price ?? 0).toLocaleString('vi-VN') }}đ
         </p>
         <div class="w-full flex flex-col gap-3">
-          <BaseButton @click="goHome">Về trang chủ</BaseButton>
+          <BaseButton v-if="lastOrder?.tracking_token" @click="goToLiveTracking">
+            <Radio :size="16" />
+            Theo dõi đơn hàng trực tiếp
+          </BaseButton>
+          <BaseButton :variant="lastOrder?.tracking_token ? 'secondary' : 'primary'" @click="goHome">
+            Về trang chủ
+          </BaseButton>
           <BaseButton v-if="auth.isAuthenticated" variant="secondary" @click="goToOrderHistory">
             Xem lịch sử đơn hàng
           </BaseButton>
@@ -338,6 +376,23 @@ function goToOrderHistory() {
 
         <BaseCard>
           <SectionHeader :number="3" title="Hình thức nhận đồ" />
+          <div
+            v-if="tableStore.activeTable && orderType === 'dine_in'"
+            class="mb-4 rounded-xl border border-primary/30 bg-secondary/70 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <span class="inline-flex items-center gap-1.5 font-semibold text-foreground">
+              <MapPin :size="14" class="text-primary" />
+              Phục vụ tại bàn: <strong class="text-primary">{{ tableStore.activeTable.name }}</strong>
+              <span class="font-mono text-muted-foreground">({{ tableStore.activeTable.code }})</span>
+            </span>
+            <button
+              type="button"
+              class="font-semibold text-primary hover:underline cursor-pointer"
+              @click="switchToTakeaway"
+            >
+              Đổi sang Mang đi
+            </button>
+          </div>
           <div class="flex gap-4 flex-wrap">
             <RadioCard
               v-for="opt in ORDER_TYPE_OPTIONS"
@@ -345,7 +400,7 @@ function goToOrderHistory() {
               :label="opt.label"
               :icon="opt.icon"
               :selected="orderType === opt.value"
-              @select="orderType = opt.value"
+              @select="selectOrderType(opt.value)"
             />
           </div>
         </BaseCard>

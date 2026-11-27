@@ -1,0 +1,85 @@
+/* Design Tokens - Smart Drink (ui-ux-pro-max curated) */
+/* Source of Truth: modify tokens.json & MASTER.md alongside changes here */
+
+/* === PUBLIC STOREFRONT & BASE SEMANTIC TOKENS === */
+:root {
+  /* Colors */
+  --color-primary: #B45309;
+  --color-primary-hover: #92400E;
+  --color-on-primary: #FFFFFF;
+  --color-secondary: #FFF7ED;
+  --color-on-secondary: #9A3412;
+  --color-accent: #FED7AA;
+  --color-on-accent: #9A3412;
+  --color-background: #FAF6F0;
+  --color-foreground: #3F2A1D;
+  --color-card: #FFFFFF;
+  --color-card-foreground: #3F2A1D;
+  --color-muted: #F1EDE6;
+  --color-muted-foreground: #6B5848;
+  --color-border: #EADFCE;
+  --color-input-background: #FFFDF8;
+  --color-ring: #D97706;
+
+  /* Status Colors */
+  --color-success: #15803D;
+  --color-success-bg: #F0FDF4;
+  --color-warning: #B45309;
+  --color-warning-bg: #FFFBEB;
+  --color-destructive: #B91C1C;
+  --color-on-destructive: #FFFFFF;
+  --color-destructive-bg: #FEF2F2;
+  --color-info: #1D4ED8;
+  --color-info-bg: #EFF6FF;
+
+  /* Typography (100% Vietnamese Subset Verified) */
+  --font-heading: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  --font-body: "Be Vietnam Pro", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Spacing (Density 5/10 - Standard) */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+
+  /* Radius */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
+  --radius-full: 9999px;
+
+  /* Soft UI Evolution Shadows */
+  --shadow-xs: 0 1px 2px rgba(63, 42, 29, 0.05);
+  --shadow-sm: 0 2px 6px rgba(63, 42, 29, 0.06);
+  --shadow-md: 0 6px 16px rgba(63, 42, 29, 0.08);
+  --shadow-lg: 0 16px 32px rgba(63, 42, 29, 0.14);
+  --shadow-primary-cta: 0 6px 16px rgba(180, 83, 9, 0.24);
+}
+
+/* === LOCAL ADMIN PORTAL OVERRIDES (127.0.0.1:8088, Density 8/10) === */
+[data-surface="admin"] {
+  --admin-chrome-bg: #0F172A;
+  --admin-chrome-surface: #1E293B;
+  --admin-chrome-border: #334155;
+  --admin-chrome-foreground: #F8FAFC;
+  --admin-chrome-accent: #F59E0B;
+
+  --color-background: #F8FAFC;
+  --color-border: #E2E8F0;
+  --color-muted: #F1F5F9;
+
+  /* Dense / Dashboard Spacing Override (8/10) */
+  --space-xs: 2px;
+  --space-sm: 4px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 24px;
+  --space-3xl: 32px;
+}

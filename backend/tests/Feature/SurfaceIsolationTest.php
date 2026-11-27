@@ -37,6 +37,8 @@ class SurfaceIsolationTest extends TestCase
         $this->withToken($publicToken)->getJson('/api/admin/drinks')->assertNotFound();
         $this->withToken($publicToken)->getJson('/api/admin/orders')->assertNotFound();
         $this->withToken($publicToken)->getJson('/api/admin/users')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/kds/orders')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/tables')->assertNotFound();
         $this->withToken($publicToken)->getJson('/api/admin/reports/best-selling-drinks')->assertNotFound();
     }
 
@@ -143,6 +145,8 @@ class SurfaceIsolationTest extends TestCase
 
         $this->getJson('/api/drinks')->assertNotFound();
         $this->getJson("/api/drinks/{$drink->id}")->assertNotFound();
+        $this->getJson('/api/tables/B01')->assertNotFound();
+        $this->getJson('/api/orders/track/some-token')->assertNotFound();
         $this->getJson('/api/recommendation-context')->assertNotFound();
         $this->postJson('/api/orders', [
             'customer_name' => 'Guest',

@@ -3,6 +3,7 @@
 use App\Enums\AppSurface;
 use App\Http\Controllers\Api\AdminUserController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DiningTableController;
 use App\Http\Controllers\Api\DrinkController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrderController;
@@ -42,6 +43,10 @@ if ($surface->allowsPublic()) {
         Route::get('drinks', [DrinkController::class, 'index']);
         Route::get('drinks/{drink}/related', [DrinkController::class, 'related']);
         Route::get('drinks/{drink}', [DrinkController::class, 'show']);
+        Route::get('tables/{code}', [DiningTableController::class, 'showPublic'])
+            ->middleware('throttle:60,1');
+        Route::get('orders/track/{trackingToken}', [OrderController::class, 'track'])
+            ->middleware('throttle:30,1');
         Route::get('recommendation-context', [RecommendationController::class, 'context'])
             ->middleware('throttle:60,1');
         Route::post('orders', [OrderController::class, 'store'])
@@ -86,6 +91,12 @@ if ($surface->allowsAdmin()) {
             Route::get('orders', [OrderController::class, 'adminIndex']);
             Route::get('orders/{order}', [OrderController::class, 'adminShow']);
             Route::patch('orders/{order}/status', [OrderController::class, 'updateStatus']);
+            Route::get('kds/orders', [OrderController::class, 'kdsIndex']);
+
+            Route::get('tables', [DiningTableController::class, 'adminIndex']);
+            Route::post('tables', [DiningTableController::class, 'store']);
+            Route::put('tables/{table}', [DiningTableController::class, 'update']);
+            Route::delete('tables/{table}', [DiningTableController::class, 'destroy']);
 
             Route::get('reports/best-selling-drinks', [ReportController::class, 'bestSellingDrinks']);
             Route::get('reports/recommendation-effectiveness', [ReportController::class, 'recommendationEffectiveness']);

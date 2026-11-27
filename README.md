@@ -145,11 +145,12 @@ drink_app/
 ├── docker-compose.yml                # Cấu hình 7 container production
 ├── Makefile                          # Lệnh tắt deploy, test, logs, shell
 ├── database/                         # File dump SQL và danh mục menu XLSX/CSV
+├── design-system/                    # Design System chuẩn hóa (ui-ux-pro-max): MASTER.md, tokens, preview & page overrides
 ├── docker/                           # Dockerfiles cho PHP, Nginx, Vue, MySQL
 ├── doc/                              # Thư mục toàn bộ tài liệu dự án
 │   ├── README.md                     # Danh mục tài liệu tổng hợp
 │   ├── SPEC_smart-drink-recommendation-app.md  # Đặc tả nghiệp vụ và use cases
-│   ├── UI_DESIGN_TEMPLATE.md         # Quy chuẩn thiết kế giao diện & design tokens
+│   ├── UI_DESIGN_TEMPLATE.md         # Điều hướng Design System & bảng ánh xạ màn hình Vue
 │   ├── README-DOCKER.md              # Hướng dẫn vận hành Docker chuyên sâu
 │   ├── CLOUDFLARE_DEPLOYMENT.md      # Cấu hình Cloudflare Tunnel
 │   ├── HUONG_DAN_TRIEN_KHAI_GOI_Y_CA_NHAN.md  # Tài liệu thuật toán gợi ý (UC-04)
@@ -176,5 +177,6 @@ drink_app/
 - [Thiết kế cơ sở dữ liệu (Database Schema)](doc/database/DATABASE_SCHEMA.md)
 - [Hướng dẫn vận hành Docker](doc/README-DOCKER.md)
 - [Thuật toán và vận hành gợi ý cá nhân hóa](doc/HUONG_DAN_TRIEN_KHAI_GOI_Y_CA_NHAN.md)
-- [Quy chuẩn thiết kế giao diện UI](doc/UI_DESIGN_TEMPLATE.md)
+- [Design System Master (MASTER.md)](design-system/smart-drink/MASTER.md)
+- [Quy chuẩn & điều hướng thiết kế giao diện UI](doc/UI_DESIGN_TEMPLATE.md)
 - [Hướng dẫn dành cho Coding Agent](AGENTS.md)

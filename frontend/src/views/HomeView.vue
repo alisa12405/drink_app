@@ -1,12 +1,13 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
-import { useRouter } from 'vue-router'
-import { Search, ShieldAlert, ShoppingBag, ArrowRight } from 'lucide-vue-next'
+import { useRoute, useRouter } from 'vue-router'
+import { MapPin, Search, ShieldAlert, ShoppingBag, ArrowRight, X } from 'lucide-vue-next'
 import { useAuthStore } from '@/stores/auth'
 import { useCartStore } from '@/stores/cart'
 import { useMenuStore } from '@/stores/menu'
 import { usePreferenceStore } from '@/stores/preference'
+import { useTableStore } from '@/stores/table'
 import { getDrinkAllergyConflicts } from '@/utils/allergyMatcher'
 import AppNavbar from '@/components/layout/AppNavbar.vue'
 import WelcomeBanner from '@/components/menu/WelcomeBanner.vue'
@@ -16,11 +17,13 @@ import DrinkCard from '@/components/menu/DrinkCard.vue'
 import CartDrawer from '@/components/menu/CartDrawer.vue'
 import DrinkDetailModal from '@/components/menu/DrinkDetailModal.vue'
 
+const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const cart = useCartStore()
 const menu = useMenuStore()
 const preferenceStore = usePreferenceStore()
+const tableStore = useTableStore()
 const { drinks, isLoading, isRefreshing, loadError } = storeToRefs(menu)
 const { preference, hideAllergicDrinks, hasAllergies } = storeToRefs(preferenceStore)
 
@@ -45,6 +48,16 @@ function closeDetail() {
 function onAddFromDetail(payload) {
   cart.addItem(payload.drink, payload.options)
 }
+
+watch(
+  () => route.query.table,
+  (code) => {
+    if (typeof code === 'string' && code.trim()) {
+      void tableStore.resolveFromQuery(code)
+    }
+  },
+  { immediate: true },
+)
 
 onMounted(() => {
   menu.load()
@@ -183,6 +196,44 @@ function goToCheckout() {
     />
 
     <div class="max-w-[1700px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 flex flex-col gap-6 sm:gap-8">
+      <!-- Table QR Banner -->
+      <div
+        v-if="tableStore.activeTable"
+        class="rounded-2xl border border-primary/30 bg-secondary/70 px-4 py-3 flex flex-wrap items-center justify-between gap-3 shadow-xs"
+      >
+        <div class="flex items-center gap-2.5 text-sm text-foreground">
+          <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <MapPin :size="16" />
+          </span>
+          <span>
+            Bạn đang đặt món tại <strong class="font-bold text-primary">{{ tableStore.activeTable.name }}</strong>
+            <span class="ml-1.5 font-mono text-xs text-muted-foreground">({{ tableStore.activeTable.code }})</span>
+          </span>
+        </div>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:text-primary transition-colors cursor-pointer"
+          @click="tableStore.clearTable()"
+        >
+          Đổi sang Mang đi
+        </button>
+      </div>
+
+      <div
+        v-else-if="tableStore.tableError"
+        class="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 flex items-center justify-between gap-3 text-sm text-amber-900"
+      >
+        <span>{{ tableStore.tableError }}</span>
+        <button
+          type="button"
+          aria-label="Đóng thông báo bàn"
+          class="p-1 rounded-lg hover:bg-amber-200/50 transition-colors cursor-pointer"
+          @click="tableStore.clearError()"
+        >
+          <X :size="16" />
+        </button>
+      </div>
+
       <!-- Top Banners -->
       <WelcomeBanner :name="auth.user?.name" />
       <RecommendationBanner />

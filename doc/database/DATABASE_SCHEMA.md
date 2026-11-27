@@ -14,6 +14,7 @@
 8. [notifications](#8-notifications)
 9. [drink_similarities](#9-drink_similarities)
 10. [recommendation_events](#10-recommendation_events)
+11. [dining_tables](#11-dining_tables)
 
 ---
 
@@ -151,6 +152,9 @@
 |---|---|---|---|---|
 | `id` | BIGINT UNSIGNED (PK, AI) | NO | | Khoá chính |
 | `user_id` | BIGINT UNSIGNED (FK → users.id) | YES | NULL | Chủ đơn đăng nhập; `NULL` với khách vãng lai |
+| `dining_table_id` | BIGINT UNSIGNED (FK → dining_tables.id) | YES | NULL | Bàn phục vụ (`nullOnDelete`) |
+| `table_label` | VARCHAR(100) | YES | NULL | Snapshot tên bàn lúc đặt |
+| `tracking_token` | VARCHAR(64) | YES | NULL | UNIQUE — token 32 ký tự theo dõi đơn live |
 | `customer_name` | VARCHAR(100) | YES | NULL | Snapshot tên customer hoặc tên guest nhập lúc checkout |
 | `status` | ENUM('pending','confirmed','done','cancelled') | NO | 'pending' | Trạng thái đơn |
 | `total_price` | DECIMAL(10,2) | NO | | Tổng tiền = Σ(order_items.subtotal) |
@@ -382,3 +386,23 @@ Ràng buộc & Index:
 - `UNIQUE rec_events_idempotent_unique (recommendation_log_id, user_id, drink_id, event_type)`
 - `INDEX rec_events_log_type_index (recommendation_log_id, event_type)`
 - `INDEX (created_at)`
+
+---
+
+## 11. `dining_tables`
+
+**Mục đích**: Quản lý bàn phục vụ tại quán và mã QR đặt món tại bàn (`?table=B01` — SPEC-05).
+
+**Cấu trúc bảng**:
+
+| Cột | Kiểu | Null | Default | Mô tả |
+|---|---|---|---|---|
+| `id` | BIGINT UNSIGNED (PK, AI) | NO | | Khoá chính |
+| `code` | VARCHAR(20) | NO | | UNIQUE — mã bàn chữ in hoa (VD: `B01`, `B10`) |
+| `name` | VARCHAR(100) | NO | | Tên hiển thị (VD: `Bàn 01 - Tầng 1`) |
+| `capacity` | TINYINT UNSIGNED | NO | `4` | Số chỗ ngồi |
+| `is_active` | BOOLEAN / TINYINT(1) | NO | `true` | Cho phép quét QR đặt món |
+| `created_at` | TIMESTAMP | YES | NULL | |
+| `updated_at` | TIMESTAMP | YES | NULL | |
+
+Chi tiết xem tại [`tables/dining_tables.md`](tables/dining_tables.md).

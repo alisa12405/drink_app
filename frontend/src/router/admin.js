@@ -26,6 +26,18 @@ const router = createRouter({
       meta: { requiresAuth: true, requiresAdmin: true },
     },
     {
+      path: '/admin/kds',
+      name: 'admin-kds',
+      component: () => import('../views/AdminKdsView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
+      path: '/admin/tables',
+      name: 'admin-tables',
+      component: () => import('../views/AdminTablesView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
       path: '/admin/menu',
       name: 'admin-menu',
       component: AdminMenuView,

@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Smart Drink — Design System Preview (ui-ux-pro-max)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700;800&amp;display=swap">
+  <style>
+    :root {
+      --color-primary: #B45309;
+      --color-primary-hover: #92400E;
+      --color-on-primary: #FFFFFF;
+      --color-secondary: #FFF7ED;
+      --color-on-secondary: #9A3412;
+      --color-accent: #FED7AA;
+      --color-on-accent: #9A3412;
+      --color-background: #FAF6F0;
+      --color-foreground: #3F2A1D;
+      --color-card: #FFFFFF;
+      --color-muted: #F1EDE6;
+      --color-muted-foreground: #6B5848;
+      --color-border: #EADFCE;
+      --color-input-background: #FFFDF8;
+      --color-ring: #D97706;
+      --color-success: #15803D;
+      --color-success-bg: #F0FDF4;
+      --color-warning: #B45309;
+      --color-warning-bg: #FFFBEB;
+      --color-destructive: #B91C1C;
+      --color-destructive-bg: #FEF2F2;
+      --color-info: #1D4ED8;
+      --color-info-bg: #EFF6FF;
+      --admin-chrome-bg: #0F172A;
+      --admin-chrome-surface: #1E293B;
+      --admin-chrome-accent: #F59E0B;
+      --font-heading: "Plus Jakarta Sans", "Be Vietnam Pro", system-ui, sans-serif;
+      --font-body: "Be Vietnam Pro", "Plus Jakarta Sans", system-ui, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, monospace;
+      --shadow-sm: 0 2px 6px rgba(63, 42, 29, 0.06);
+      --shadow-md: 0 6px 16px rgba(63, 42, 29, 0.08);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { font-size: 16px; scroll-padding-top: 80px; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--font-body);
+      background: var(--color-background);
+      color: var(--color-foreground);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a:focus-visible,
+    button:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--color-ring);
+      outline-offset: 2px;
+    }
+
+    header, main {
+      width: min(1140px, calc(100% - 2rem));
+      margin-inline: auto;
+    }
+
+    header {
+      padding: 2.25rem 0 1.5rem;
+      border-bottom: 1px solid var(--color-border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 1rem;
+    }
+
+    .eyebrow {
+      margin: 0 0 0.35rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: var(--color-primary);
+    }
+
+    h1, h2, h3, .specimen-heading {
+      font-family: var(--font-heading);
+      letter-spacing: -0.015em;
+      line-height: 1.25;
+      margin: 0 0 0.5rem;
+    }
+
+    h1 { font-size: 2rem; font-weight: 800; }
+    h2 { font-size: 1.35rem; font-weight: 700; }
+    h3 { font-size: 1.05rem; font-weight: 700; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    main {
+      padding: 2rem 0 4rem;
+      display: grid;
+      gap: 1.75rem;
+    }
+
+    section {
+      background: var(--color-card);
+      border: 1px solid var(--color-border);
+      border-radius: 16px;
+      padding: 1.5rem;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .sub {
+      margin: 0 0 1rem;
+      color: var(--color-muted-foreground);
+      font-size: 0.9375rem;
+    }
+
+    .swatches {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      gap: 0.85rem;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    }
+
+    .swatch {
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+      padding: 0.6rem;
+      border: 1px solid var(--color-border);
+      border-radius: 12px;
+      background: #FFFDF9;
+    }
+
+    .swatch-chip {
+      width: 2.75rem;
+      height: 2.75rem;
+      border-radius: 10px;
+      border: 1px solid rgba(63, 42, 29, 0.12);
+      flex-shrink: 0;
+    }
+
+    .swatch-meta p { margin: 0; font-size: 0.84rem; }
+    .swatch-role { font-weight: 700; }
+    .swatch-code { color: var(--color-muted-foreground); font-family: var(--font-mono); font-size: 0.78rem; }
+
+    .type-scale { display: grid; gap: 0.8rem; }
+    .type-scale p { margin: 0; max-width: 48rem; }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      margin: 0.6rem 0 1rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-family: var(--font-body);
+      font-weight: 600;
+      font-size: 0.9375rem;
+      padding: 0.65rem 1.2rem;
+      border-radius: 10px;
+      border: 1.5px solid transparent;
+      cursor: pointer;
+      transition: background-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+    }
+
+    .btn-primary {
+      background: var(--color-primary);
+      color: var(--color-on-primary);
+      box-shadow: 0 4px 12px rgba(180, 83, 9, 0.2);
+    }
+    .btn-primary:hover, .btn-primary.is-hover {
+      background: var(--color-primary-hover);
+      box-shadow: 0 6px 16px rgba(146, 64, 14, 0.25);
+    }
+
+    .btn-secondary {
+      background: var(--color-secondary);
+      color: var(--color-on-secondary);
+      border-color: var(--color-accent);
+    }
+
+    .btn-destructive {
+      background: var(--color-destructive-bg);
+      color: var(--color-destructive);
+      border-color: #FECACA;
+    }
+
+    .btn:focus-visible, .btn.is-focus {
+      outline: 2px solid var(--color-ring);
+      outline-offset: 2px;
+    }
+
+    .btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 1.25rem;
+    }
+
+    .drink-card {
+      background: var(--color-card);
+      border: 1px solid var(--color-border);
+      border-radius: 16px;
+      padding: 1rem;
+      box-shadow: var(--shadow-sm);
+      display: grid;
+      gap: 0.75rem;
+      transition: box-shadow 200ms ease, border-color 200ms ease, transform 200ms ease;
+    }
+
+    .drink-card:hover {
+      box-shadow: var(--shadow-md);
+      border-color: var(--color-accent);
+      transform: translateY(-2px);
+    }
+
+    .drink-visual {
+      height: 150px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #FFF7ED 0%, #FDE68A 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      color: var(--color-primary-hover);
+    }
+
+    .badge-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.3rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .pill-hot { background: var(--color-secondary); color: var(--color-on-secondary); border: 1px solid var(--color-accent); }
+    .pill-cold { background: var(--color-info-bg); color: var(--color-info); border: 1px solid #BFDBFE; }
+    .pill-success { background: var(--color-success-bg); color: var(--color-success); border: 1px solid #BBF7D0; }
+
+    .price-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .admin-bar {
+      background: var(--admin-chrome-bg);
+      color: #F8FAFC;
+      border-radius: 12px;
+      padding: 0.85rem 1.1rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .admin-badge {
+      background: rgba(245, 158, 11, 0.16);
+      color: #FCD34D;
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      padding: 0.2rem 0.55rem;
+      border-radius: 9999px;
+      font-family: var(--font-mono);
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .field { display: grid; gap: 0.35rem; max-width: 28rem; }
+    .field + .field { margin-top: 1rem; }
+    label { font-weight: 600; font-size: 0.9rem; }
+    input[type="text"], input[type="email"] {
+      font: inherit;
+      padding: 0.65rem 0.9rem;
+      border: 1px solid var(--color-border);
+      border-radius: 10px;
+      background: var(--color-input-background);
+      color: var(--color-foreground);
+    }
+    input[aria-invalid="true"] { border-color: var(--color-destructive); }
+    .error-summary {
+      background: var(--color-destructive-bg);
+      border: 1px solid #FECACA;
+      color: var(--color-destructive);
+      border-radius: 12px;
+      padding: 0.85rem 1rem;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+    }
+    .error-text { margin: 0; color: var(--color-destructive); font-size: 0.85rem; font-weight: 600; }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition: none !important;
+      }
+      .drink-card:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">ui-ux-pro-max · Design System Preview</p>
+      <h1>Smart Drink</h1>
+      <p class="sub" style="margin:0">Dual-Surface Architecture: Warm Caramel Storefront + High-Density Local Admin</p>
+    </div>
+    <div class="badge-row">
+      <span class="pill pill-hot">Variance 5/10</span>
+      <span class="pill pill-cold">Motion 4/10</span>
+      <span class="pill pill-success">100% Vietnamese Subset</span>
+    </div>
+  </header>
+
+  <main>
+    <section aria-labelledby="palette-heading">
+      <h2 id="palette-heading">1. Bảng màu Warm Caramel &amp; Espresso</h2>
+      <p class="sub">Tinh chỉnh từ palette Bakery/Cafe của skill để giữ độ ấm thương hiệu đồng thời đạt tương phản đọc thoải mái.</p>
+      <ul class="swatches">
+        <li class="swatch"><div class="swatch-chip" style="background:#B45309"></div><div class="swatch-meta"><p class="swatch-role">Primary Caramel</p><p class="swatch-code">#B45309 · --color-primary</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#92400E"></div><div class="swatch-meta"><p class="swatch-role">Primary Hover</p><p class="swatch-code">#92400E · --color-primary-hover</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#FAF6F0"></div><div class="swatch-meta"><p class="swatch-role">Background Cream</p><p class="swatch-code">#FAF6F0 · --color-background</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#3F2A1D"></div><div class="swatch-meta"><p class="swatch-role">Foreground Espresso</p><p class="swatch-code">#3F2A1D · --color-foreground</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#FFF7ED"></div><div class="swatch-meta"><p class="swatch-role">Secondary Soft</p><p class="swatch-code">#FFF7ED · --color-secondary</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#EADFCE"></div><div class="swatch-meta"><p class="swatch-role">Border Warm</p><p class="swatch-code">#EADFCE · --color-border</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#15803D"></div><div class="swatch-meta"><p class="swatch-role">Success</p><p class="swatch-code">#15803D · --color-success</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#B91C1C"></div><div class="swatch-meta"><p class="swatch-role">Destructive</p><p class="swatch-code">#B91C1C · --color-destructive</p></div></li>
+        <li class="swatch"><div class="swatch-chip" style="background:#0F172A"></div><div class="swatch-meta"><p class="swatch-role">Admin Topbar</p><p class="swatch-code">#0F172A · --admin-chrome-bg</p></div></li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="type-heading">
+      <h2 id="type-heading">2. Hệ thống Typography tiếng Việt</h2>
+      <p class="sub">Heading: <strong>Plus Jakarta Sans</strong> · Body: <strong>Be Vietnam Pro</strong> · Số liệu &amp; giá: <strong>JetBrains Mono</strong> (<code>tabular-nums</code>)</p>
+      <div class="type-scale">
+        <p class="specimen-heading" style="font-size:2rem; font-weight:800">Trà Sữa Ô Long Nướng Kem Cheese</p>
+        <h3>Gợi ý cá nhân hóa theo thời tiết &amp; khẩu vị của bạn</h3>
+        <p>Hương trà ô long rang đậm hòa cùng lớp kem cheese mặn béo vừa phải. Hệ thống tự động loại trừ các món có thành phần dị ứng đã khai báo trong hồ sơ.</p>
+        <p class="mono" style="font-size:1.1rem; font-weight:600; color:var(--color-primary)">45.000 đ · #ORD-1042 · latency: 382ms · $0.0004</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="components-heading">
+      <h2 id="components-heading">3. Component Pattern (Vector SVG · Zero Emoji)</h2>
+      <div class="grid-2">
+        <article class="drink-card">
+          <div class="drink-visual" aria-hidden="true">
+            <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/>
+            </svg>
+          </div>
+          <div class="badge-row">
+            <span class="pill pill-hot">Bán chạy</span>
+            <span class="pill pill-cold">Đá / Nóng</span>
+          </div>
+          <h3>Matcha Latte Kem Muối</h3>
+          <p class="sub" style="margin:0; font-size:0.875rem">Bột matcha Uji thanh mát kết hợp sữa tươi ít béo và lớp kem muối dịu nhẹ.</p>
+          <div class="price-row">
+            <span class="mono" style="font-weight:700; font-size:1.05rem; color:var(--color-primary)">52.000 đ</span>
+            <button class="btn btn-primary" type="button" style="padding:0.5rem 0.9rem; font-size:0.875rem">+ Chọn món</button>
+          </div>
+        </article>
+
+        <div>
+          <p class="sub"><strong>Trạng thái nút bấm (Hover · Focus · Disabled):</strong></p>
+          <div class="btn-row">
+            <button class="btn btn-primary" type="button">Đặt hàng ngay</button>
+            <button class="btn btn-secondary" type="button">Xem sở thích</button>
+            <button class="btn btn-destructive" type="button">Hủy đơn</button>
+            <button class="btn btn-primary" type="button" disabled>Đang xử lý</button>
+          </div>
+          <p class="sub" style="margin-top:1rem"><strong>Phân biệt nhận diện Cổng Quản trị Local (`127.0.0.1:8088`):</strong></p>
+          <div class="admin-bar">
+            <div style="display:flex; align-items:center; gap:0.6rem">
+              <span class="admin-badge">LOCAL ADMIN</span>
+              <strong style="font-family:var(--font-heading)">Smart Drink Ops</strong>
+            </div>
+            <div style="display:flex; gap:0.75rem; font-size:0.85rem; color:#CBD5E1">
+              <span style="color:#FCD34D; font-weight:600">Đơn hàng</span>
+              <span>Menu</span>
+              <span>Báo cáo</span>
+              <span>Tài khoản</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section aria-labelledby="form-heading">
+      <h2 id="form-heading">4. Mẫu Form Chuẩn Accessibility (WCAG 2.2 AA)</h2>
+      <div class="error-summary" role="alert" tabindex="-1">
+        <strong>Vui lòng kiểm tra lại 1 thông tin:</strong> <a href="#preview-name" style="color:inherit">Tên khách hàng phải có tối thiểu 2 ký tự</a>. (Giá trị người dùng nhập được giữ nguyên.)
+      </div>
+      <form>
+        <div class="field">
+          <label for="preview-email">Email tài khoản</label>
+          <input id="preview-email" name="email" type="email" autocomplete="email" value="khachhang@example.com">
+        </div>
+        <div class="field">
+          <label for="preview-name">Tên khách nhận món</label>
+          <input id="preview-name" name="name" type="text" value="A" aria-invalid="true" aria-describedby="preview-name-error">
+          <p id="preview-name-error" class="error-text">Vui lòng nhập ít nhất 2 ký tự.</p>
+        </div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

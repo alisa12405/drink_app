@@ -1,8 +1,10 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { PackageOpen, Star } from 'lucide-vue-next'
+import { MapPin, PackageOpen, Radio, Star } from 'lucide-vue-next'
 import { ordersApi, ratingsApi } from '@/services/api'
+import { getEcho } from '@/services/echo'
+import { useAuthStore } from '@/stores/auth'
 import {
   ORDER_STATUS_LABELS,
   ORDER_STATUS_BADGE_CLASSES,
@@ -15,11 +17,14 @@ import BaseCard from '@/components/ui/BaseCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
 
 const router = useRouter()
+const auth = useAuthStore()
 
 const orders = ref([])
 const isLoading = ref(true)
 const errorMessage = ref('')
 const cancellingId = ref(null)
+let userChannel = null
+let statusUpdateHandler = null
 
 // key = `${order_id}:${drink_id}` -> { id, rating, comment }
 const ratingsByKey = reactive({})
@@ -47,7 +52,30 @@ async function loadOrders() {
   }
 }
 
-onMounted(loadOrders)
+onMounted(() => {
+  void loadOrders()
+  const echo = getEcho()
+  const userId = auth.user?.id
+  if (echo && userId) {
+    userChannel = echo.private(`user.${userId}.orders`)
+    statusUpdateHandler = (payload) => {
+      const updated = payload?.order
+      if (!updated) return
+      const target = orders.value.find((item) => item.id === updated.id)
+      if (target) {
+        target.status = updated.status
+        target.updated_at = updated.updated_at
+      }
+    }
+    userChannel.listen('.order.status.updated', statusUpdateHandler)
+  }
+})
+
+onBeforeUnmount(() => {
+  if (userChannel && statusUpdateHandler) {
+    userChannel.stopListening('.order.status.updated', statusUpdateHandler)
+  }
+})
 
 function statusLabel(status) {
   return ORDER_STATUS_LABELS[status] ?? status
@@ -153,6 +181,13 @@ async function submitRating(orderId, drinkId) {
             <div class="flex flex-col gap-1">
               <span class="font-heading font-bold text-foreground">Đơn #{{ order.id }}</span>
               <div class="flex items-center gap-2 flex-wrap text-xs text-muted-foreground">
+                <span
+                  v-if="order.table_label"
+                  class="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 font-semibold text-primary"
+                >
+                  <MapPin :size="12" />
+                  {{ order.table_label }}
+                </span>
                 <span v-if="orderTypeLabel(order)" class="font-semibold text-foreground/80">{{ orderTypeLabel(order) }}</span>
                 <span v-if="orderTypeLabel(order)">·</span>
                 <span>{{ new Date(order.created_at).toLocaleString('vi-VN') }}</span>
@@ -238,19 +273,30 @@ async function submitRating(orderId, drinkId) {
             </li>
           </ul>
 
-          <div class="flex items-center justify-between gap-3 pt-4 border-t border-border">
+          <div class="flex items-center justify-between gap-3 pt-4 border-t border-border flex-wrap">
             <span class="font-heading font-bold text-foreground">
-              Tổng: <span class="text-primary">{{ Number(order.total_price).toLocaleString('vi-VN') }}đ</span>
+              Tổng: <span class="font-mono tabular-nums text-primary">{{ Number(order.total_price).toLocaleString('vi-VN') }}đ</span>
             </span>
-            <BaseButton
-              v-if="order.status === 'pending'"
-              :full-width="false"
-              variant="danger"
-              :disabled="cancellingId === order.id"
-              @click="cancelOrder(order)"
-            >
-              {{ cancellingId === order.id ? 'Đang huỷ…' : 'Huỷ đơn' }}
-            </BaseButton>
+            <div class="flex items-center gap-2 flex-wrap">
+              <BaseButton
+                v-if="order.tracking_token && (order.status === 'pending' || order.status === 'confirmed')"
+                :full-width="false"
+                variant="secondary"
+                @click="router.push({ name: 'order-track', params: { token: order.tracking_token } })"
+              >
+                <Radio :size="15" />
+                Theo dõi trực tiếp
+              </BaseButton>
+              <BaseButton
+                v-if="order.status === 'pending'"
+                :full-width="false"
+                variant="danger"
+                :disabled="cancellingId === order.id"
+                @click="cancelOrder(order)"
+              >
+                {{ cancellingId === order.id ? 'Đang huỷ…' : 'Huỷ đơn' }}
+              </BaseButton>
+            </div>
           </div>
         </BaseCard>
       </div>
