@@ -30,11 +30,11 @@
 2. UC-02 Khai báo & cập nhật sở thích (vị, loại đồ uống ưa thích, mức đường/đá, dị ứng)
 3. UC-03 Xem menu đồ uống (có lọc theo danh mục)
 4. UC-04 Nhận gợi ý cá nhân hoá theo ngữ cảnh hiện tại
-5. UC-05 Đặt đồ uống (thêm vào giỏ, chọn đường/đá/ghi chú, thanh toán giả lập)
+5. UC-05 Đặt đồ uống (thêm vào giỏ, chọn size S/M/L, topping tối đa 3, đường/đá/ghi chú, chống đặt trùng `Idempotency-Key`, thanh toán tiền mặt tại quầy hoặc thanh toán trực tuyến qua Cổng thanh toán SePay (`sepay/sepay-pg` / VietQR))
 6. UC-06 Xem lịch sử đơn hàng
 7. UC-07 Đánh giá/feedback món đã uống (rating + comment) — dữ liệu này quay lại làm input cho hồ sơ sở thích
-8. UC-08 (Admin) Quản lý menu — CRUD món uống, mô tả, nguyên liệu, giá, upload ảnh
-9. UC-09 (Admin) Quản lý đơn hàng — xem, đổi trạng thái (pending/confirmed/done/cancelled)
+8. UC-08 (Admin) Quản lý menu — CRUD món uống (gồm cấu hình size theo món) & topping phụ thu, mô tả, nguyên liệu, giá, upload ảnh
+9. UC-09 (Admin) Quản lý đơn hàng — xem, đổi trạng thái (pending/confirmed/done/cancelled), xác nhận thu tiền mặt & giả lập webhook SePay trên môi trường sandbox local
 10. UC-10 (Admin) Xem báo cáo thống kê món bán nhiều nhất, tổng quan doanh thu, hiệu quả gợi ý
 11. UC-11 (Admin) Quản lý tài khoản — tìm/lọc, sửa thông tin và vai trò, kích hoạt/vô hiệu hóa tài khoản
 
@@ -106,13 +106,19 @@
 - id, user_id (FK), taste_tags (JSON — ví dụ `["ngọt","có_caffeine"]`), sugar_level_default, ice_level_default, allergy_notes, profile_text (đoạn text tổng hợp dùng để embed), profile_embedding (JSON lưu vector 1536 chiều), created_at, updated_at
 
 **drinks**
-- id, name, description, ingredients, category, price, calories, temperature_type (`hot`/`cold`/`both`), tags (JSON), image_url, image_path, is_available, description_embedding (JSON lưu vector 1536 chiều), created_at, updated_at, deleted_at (SoftDeletes)
+- id, name, description, ingredients, category, price, size_options (JSON, nullable — phụ thu theo size S/M/L), calories, temperature_type (`hot`/`cold`/`both`), tags (JSON), image_url, image_path, is_available, description_embedding (JSON lưu vector 1536 chiều), created_at, updated_at, deleted_at (SoftDeletes)
+
+**toppings**
+- id, name, price, allergens (JSON), is_available, created_at, updated_at, deleted_at (SoftDeletes)
 
 **orders**
-- id, user_id (FK, nullable cho guest), customer_name, status (`pending`/`confirmed`/`done`/`cancelled`), total_price, context_snapshot (JSON — lưu lại ngữ cảnh lúc đặt: giờ, nhiệt độ, thời tiết, loại đơn, dịp, lat/lon), created_at, updated_at
+- id, user_id (FK, nullable cho guest), dining_table_id (FK, nullable), table_label, tracking_token, idempotency_key (UNIQUE, nullable), customer_name, status (`pending`/`confirmed`/`done`/`cancelled`), payment_method (`cash`/`online_qr`), payment_status (`unpaid`/`pending_payment`/`paid`/`failed`/`expired`/`refunded`), total_price, context_snapshot (JSON — lưu lại ngữ cảnh lúc đặt: giờ, nhiệt độ, thời tiết, loại đơn, dịp, lat/lon), created_at, updated_at
 
 **order_items**
-- id, order_id (FK), drink_id (FK), quantity, sugar_level, ice_level, note, unit_price, subtotal, created_at, updated_at
+- id, order_id (FK), drink_id (FK), quantity, size (`S`/`M`/`L`), size_surcharge, sugar_level, ice_level, toppings_snapshot (JSON, nullable), note, unit_price, subtotal, created_at, updated_at
+
+**payments**
+- id, order_id (FK), provider (`cash`/`sepay`), transaction_code (UNIQUE), provider_ref, amount, status (`PaymentStatus`), checkout_url, raw_webhook_payload (JSON), expires_at, paid_at, created_at, updated_at
 
 **ratings**
 - id, user_id (FK), drink_id (FK), order_id (FK), rating (1-5), comment, created_at, updated_at
@@ -136,8 +142,11 @@
 | GET | `/api/drinks` | Public | Lấy menu món khả dụng (hỗ trợ query `category`) |
 | GET | `/api/drinks/{drink}` | Public | Chi tiết món uống |
 | GET | `/api/drinks/{drink}/image` | Public | Stream ảnh upload của món |
+| GET | `/api/toppings` | Public | Danh sách topping đang còn hàng |
 | GET | `/api/recommendation-context` | Public (throttle 60/m) | Lấy giờ, thời tiết và một gợi ý rule-based chung |
-| POST | `/api/orders` | Public / Sanctum optional | Tạo đơn hàng (guest hoặc customer đã đăng nhập) |
+| POST | `/api/orders` | Public / Sanctum optional | Tạo đơn hàng (guest hoặc customer; hỗ trợ `size`, `topping_ids[]`, `payment_method`, `Idempotency-Key`) |
+| POST | `/api/orders/track/{trackingToken}/verify-payment` | Public (throttle 20/m) | Đối soát trạng thái thanh toán với SePay PG API (`sepay/sepay-pg`) khi redirect về |
+| POST | `/api/payments/webhook/{provider}` | Public (`X-Secret-Key` / `Apikey`) | Nhận SePay PG IPN (`ORDER_PAID`) hoặc Bank Webhook (`transferType: in`) idempotent |
 | GET | `/api/recommendations` | User (throttle 5/m) | Gợi ý cá nhân hóa top 5 kèm giải thích dựa trên ngữ cảnh |
 | GET/PUT | `/api/preferences` | User | Xem/cập nhật hồ sơ sở thích |
 | GET | `/api/orders/history` | User | Lịch sử đơn hàng của chính user |
@@ -155,9 +164,12 @@
 | PUT | `/api/admin/drinks/{drink}` | Admin | Cập nhật món uống (phát job nếu nội dung đổi) |
 | DELETE | `/api/admin/drinks/{drink}` | Admin | Soft-delete món uống |
 | POST | `/api/admin/drinks/{drink}/image` | Admin | Tải ảnh món uống lên disk public |
+| GET/POST/PUT/DELETE | `/api/admin/toppings` | Admin | CRUD danh mục topping phụ thu |
 | GET | `/api/admin/orders` | Admin | Danh sách đơn hàng phân trang, lọc theo status/user |
 | GET | `/api/admin/orders/{order}` | Admin | Chi tiết đơn hàng cho admin |
 | PATCH | `/api/admin/orders/{order}/status` | Admin | Chuyển trạng thái đơn hàng |
+| PATCH | `/api/admin/orders/{order}/payment` | Admin | Đánh dấu đã thu tiền mặt tại quầy (`cash` → `paid`) |
+| POST | `/api/admin/payments/{payment}/simulate-paid` | Admin (sandbox) | Giả lập IPN/webhook SePay khi `PAYMENT_SANDBOX_SIMULATE=true` |
 | GET | `/api/admin/reports/best-selling-drinks` | Admin | Báo cáo món bán chạy và tổng doanh thu |
 | GET | `/api/admin/reports/recommendation-effectiveness` | Admin | Báo cáo tỷ lệ chuyển đổi gợi ý |
 

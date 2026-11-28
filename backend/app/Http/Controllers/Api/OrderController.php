@@ -3,11 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Enums\AppSurface;
-use App\Enums\IceLevel;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
-use App\Enums\SugarLevel;
-use App\Enums\TemperatureType;
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusUpdated;
 use App\Http\Controllers\Controller;
@@ -16,34 +15,130 @@ use App\Http\Requests\Order\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
 use App\Http\Resources\OrderTrackingResource;
 use App\Models\DiningTable;
-use App\Models\Drink;
 use App\Models\Order;
+use App\Models\Payment;
 use App\Models\User;
 use App\Notifications\NewOrderNotification;
 use App\Notifications\OrderPlacedNotification;
 use App\Notifications\OrderStatusUpdatedNotification;
+use App\Services\OrderPricingService;
+use App\Services\SepayService;
 use App\Services\UserProfileTextService;
 use App\Services\WeatherService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
 {
     public function __construct(
         private readonly WeatherService $weatherService,
         private readonly UserProfileTextService $profileTextService,
+        private readonly OrderPricingService $pricingService,
+        private readonly SepayService $sepayService,
     ) {}
 
     /**
-     * UC-05: Tạo đơn hàng — snapshot giá món + ngữ cảnh tại thời điểm đặt.
+     * UC-05 + SPEC-06: Tạo đơn hàng — server tự tính giá (Size + Topping), Idempotency-Key & SePay VietQR.
      */
     public function store(StoreOrderRequest $request): JsonResponse
     {
         $user = $request->user();
+        $idempotencyKey = $this->extractIdempotencyKey($request);
+
+        if ($idempotencyKey !== null) {
+            $existing = Order::query()->where('idempotency_key', $idempotencyKey)->first();
+            if ($existing !== null) {
+                return $this->respondIdempotentReplay($existing, $user);
+            }
+        }
+
+        $callback = fn (): JsonResponse => $this->createOrderWithOptionalIdempotency($request, $user, $idempotencyKey);
+
+        if ($idempotencyKey === null) {
+            return $callback();
+        }
+
+        return Cache::lock("order_idempotency:{$idempotencyKey}", 10)->block(3, function () use ($user, $idempotencyKey, $callback): JsonResponse {
+            $existing = Order::query()->where('idempotency_key', $idempotencyKey)->first();
+            if ($existing !== null) {
+                return $this->respondIdempotentReplay($existing, $user);
+            }
+
+            return $callback();
+        });
+    }
+
+    /**
+     * UC-06: Lịch sử đơn hàng của user hiện tại.
+     */
+    public function history(Request $request): AnonymousResourceCollection
+    {
+        $orders = $request->user()
+            ->orders()
+            ->with(['items.drink', 'latestPayment'])
+            ->latest()
+            ->paginate(10);
+
+        return OrderResource::collection($orders);
+    }
+
+    public function show(Request $request, Order $order): OrderResource
+    {
+        $this->authorizeOwner($order, $request->user());
+
+        return new OrderResource($order->load(['items.drink', 'latestPayment']));
+    }
+
+    /**
+     * Huỷ đơn — chỉ hợp lệ khi đơn còn ở trạng thái `pending` (mục 1.5 SPEC).
+     * Đơn online đã thanh toán (`paid`) không cho khách tự huỷ để đảm bảo đối soát hoàn tiền.
+     */
+    public function cancel(Request $request, Order $order): OrderResource
+    {
+        $this->authorizeOwner($order, $request->user());
+
+        abort_unless(
+            $order->status === OrderStatus::Pending,
+            422,
+            'Chỉ có thể huỷ đơn khi đang ở trạng thái chờ xác nhận.',
+        );
+
+        abort_if(
+            $order->payment_method === PaymentMethod::OnlineQr && $order->payment_status === PaymentStatus::Paid,
+            422,
+            'Đơn hàng đã thanh toán online, vui lòng liên hệ quầy để được hỗ trợ hoàn tiền.',
+        );
+
+        $previousStatus = $order->status->value;
+
+        DB::transaction(function () use ($order): void {
+            $updates = ['status' => OrderStatus::Cancelled];
+            if ($order->payment_status === PaymentStatus::PendingPayment) {
+                $updates['payment_status'] = PaymentStatus::Failed;
+            }
+            $order->update($updates);
+
+            Payment::query()
+                ->where('order_id', $order->id)
+                ->where('status', PaymentStatus::PendingPayment->value)
+                ->update(['status' => PaymentStatus::Failed->value]);
+        });
+
+        $order->refresh()->load(['items.drink', 'latestPayment']);
+        $this->broadcastSafely(new OrderStatusUpdated($order, $previousStatus), $order->id);
+
+        return new OrderResource($order);
+    }
+
+    private function createOrderWithOptionalIdempotency(StoreOrderRequest $request, ?User $user, ?string $idempotencyKey): JsonResponse
+    {
         $preference = $user?->preference;
         $now = now((string) config('services.recommendation.timezone', 'Asia/Ho_Chi_Minh'));
         $lat = $request->validated('lat');
@@ -67,120 +162,138 @@ class OrderController extends Controller
         $orderType = $table !== null
             ? OrderType::DineIn->value
             : $request->validated('order_type');
+        $paymentMethod = PaymentMethod::from((string) ($request->validated('payment_method') ?? PaymentMethod::Cash->value));
+        $initialPaymentStatus = $paymentMethod === PaymentMethod::OnlineQr
+            ? PaymentStatus::PendingPayment
+            : PaymentStatus::Unpaid;
 
-        $order = DB::transaction(function () use ($request, $user, $preference, $now, $lat, $lon, $weather, $table, $orderType) {
-            $snapshot = [
-                'hour' => (int) $now->format('G'),
-                'weather' => $weather['weather'] ?? null,
-                'temperature' => $weather['temperature'] ?? null,
-                'weather_captured_at' => $weather !== null ? $now->toIso8601String() : null,
-                'order_type' => $orderType,
-                'occasion' => $request->validated('occasion'),
-                'lat' => $lat,
-                'lon' => $lon,
-            ];
-
-            if ($table !== null) {
-                $snapshot['table_code'] = $table->code;
-                $snapshot['table_label'] = $table->name;
-            }
-
-            $order = Order::query()->create([
-                'user_id' => $user?->id,
-                'dining_table_id' => $table?->id,
-                'table_label' => $table?->name,
-                'tracking_token' => bin2hex(random_bytes(16)),
-                'customer_name' => $user?->name ?? trim((string) $request->validated('customer_name')),
-                'status' => OrderStatus::Pending,
-                'total_price' => 0,
-                'context_snapshot' => $snapshot,
-            ]);
-
-            $total = 0;
-
-            foreach ($request->validated('items') as $item) {
-                $drink = Drink::query()->findOrFail($item['drink_id']);
-                $quantity = (int) $item['quantity'];
-                $subtotal = $drink->price * $quantity;
-                $servingTemp = $this->resolveServingTemperature(
-                    $drink,
-                    $item['serving_temperature'] ?? null,
+        try {
+            $order = DB::transaction(function () use (
+                $request,
+                $user,
+                $preference,
+                $now,
+                $lat,
+                $lon,
+                $weather,
+                $table,
+                $orderType,
+                $paymentMethod,
+                $initialPaymentStatus,
+                $idempotencyKey,
+            ) {
+                $pricing = $this->pricingService->priceItems(
+                    $request->validated('items'),
+                    $preference,
                     $weather['temperature'] ?? null,
                 );
-                $iceLevel = $servingTemp === 'hot'
-                    ? IceLevel::NoIce
-                    : ($item['ice_level'] ?? $preference?->ice_level_default ?? IceLevel::NormalIce);
 
-                $order->items()->create([
-                    'drink_id' => $drink->id,
-                    'quantity' => $quantity,
-                    'serving_temperature' => $servingTemp,
-                    'sugar_level' => $item['sugar_level'] ?? $preference?->sugar_level_default ?? SugarLevel::Hundred,
-                    'ice_level' => $iceLevel,
-                    'note' => $item['note'] ?? null,
-                    'unit_price' => $drink->price,
-                    'subtotal' => $subtotal,
+                $snapshot = [
+                    'hour' => (int) $now->format('G'),
+                    'weather' => $weather['weather'] ?? null,
+                    'temperature' => $weather['temperature'] ?? null,
+                    'weather_captured_at' => $weather !== null ? $now->toIso8601String() : null,
+                    'order_type' => $orderType,
+                    'occasion' => $request->validated('occasion'),
+                    'lat' => $lat,
+                    'lon' => $lon,
+                ];
+
+                if ($table !== null) {
+                    $snapshot['table_code'] = $table->code;
+                    $snapshot['table_label'] = $table->name;
+                }
+
+                $order = Order::query()->create([
+                    'user_id' => $user?->id,
+                    'dining_table_id' => $table?->id,
+                    'table_label' => $table?->name,
+                    'tracking_token' => bin2hex(random_bytes(16)),
+                    'idempotency_key' => $idempotencyKey,
+                    'customer_name' => $user?->name ?? trim((string) $request->validated('customer_name')),
+                    'status' => OrderStatus::Pending,
+                    'payment_method' => $paymentMethod,
+                    'payment_status' => $initialPaymentStatus,
+                    'total_price' => $pricing['total_price'],
+                    'context_snapshot' => $snapshot,
                 ]);
 
-                $total += $subtotal;
+                foreach ($pricing['items'] as $lineItem) {
+                    $order->items()->create($lineItem);
+                }
+
+                if ($paymentMethod === PaymentMethod::OnlineQr) {
+                    $this->sepayService->createPayment($order);
+                } else {
+                    Payment::query()->create([
+                        'order_id' => $order->id,
+                        'provider' => 'cash',
+                        'transaction_code' => 'CASH-'.$order->id.'-'.strtoupper(bin2hex(random_bytes(4))),
+                        'amount' => $pricing['total_price'],
+                        'status' => PaymentStatus::Unpaid,
+                    ]);
+                }
+
+                return $order;
+            });
+        } catch (UniqueConstraintViolationException $exception) {
+            if ($idempotencyKey !== null) {
+                $existing = Order::query()->where('idempotency_key', $idempotencyKey)->first();
+                if ($existing !== null) {
+                    return $this->respondIdempotentReplay($existing, $user);
+                }
             }
 
-            $order->update(['total_price' => $total]);
+            throw $exception;
+        }
 
-            return $order;
-        });
+        $order->load(['items.drink', 'latestPayment']);
 
-        $this->notifyOrderCreated($order, $user);
-
-        $order->load('items.drink');
-        $this->broadcastSafely(new OrderCreated($order), $order->id);
+        if ($paymentMethod === PaymentMethod::Cash) {
+            $this->notifyOrderCreated($order, $user);
+            $this->broadcastSafely(new OrderCreated($order), $order->id);
+        }
 
         return (new OrderResource($order))
             ->response()
             ->setStatusCode(201);
     }
 
-    /**
-     * UC-06: Lịch sử đơn hàng của user hiện tại.
-     */
-    public function history(Request $request): AnonymousResourceCollection
+    private function extractIdempotencyKey(Request $request): ?string
     {
-        $orders = $request->user()
-            ->orders()
-            ->with('items.drink')
-            ->latest()
-            ->paginate(10);
+        $raw = $request->header('Idempotency-Key');
+        if ($raw === null) {
+            return null;
+        }
 
-        return OrderResource::collection($orders);
+        $trimmed = trim((string) $raw);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (mb_strlen($trimmed) > 64) {
+            throw ValidationException::withMessages([
+                'idempotency_key' => 'Header Idempotency-Key không được vượt quá 64 ký tự.',
+            ]);
+        }
+
+        return $trimmed;
     }
 
-    public function show(Request $request, Order $order): OrderResource
+    private function respondIdempotentReplay(Order $existing, ?User $user): JsonResponse
     {
-        $this->authorizeOwner($order, $request->user());
+        if ($user !== null) {
+            abort_if($existing->user_id !== $user->id, 409, 'Idempotency-Key đã được sử dụng cho tài khoản khác.');
+        } else {
+            abort_if($existing->user_id !== null, 409, 'Idempotency-Key không hợp lệ cho phiên khách hiện tại.');
+        }
 
-        return new OrderResource($order->load('items.drink'));
-    }
+        $existing->load(['items.drink', 'latestPayment']);
 
-    /**
-     * Huỷ đơn — chỉ hợp lệ khi đơn còn ở trạng thái `pending` (mục 1.5 SPEC).
-     */
-    public function cancel(Request $request, Order $order): OrderResource
-    {
-        $this->authorizeOwner($order, $request->user());
-
-        abort_unless(
-            $order->status === OrderStatus::Pending,
-            422,
-            'Chỉ có thể huỷ đơn khi đang ở trạng thái chờ xác nhận.',
-        );
-
-        $previousStatus = $order->status->value;
-        $order->update(['status' => OrderStatus::Cancelled]);
-
-        $order->load('items.drink');
-        $this->broadcastSafely(new OrderStatusUpdated($order, $previousStatus), $order->id);
-
-        return new OrderResource($order);
+        return (new OrderResource($existing))
+            ->response()
+            ->setStatusCode(200)
+            ->header('X-Idempotent-Replay', 'true');
     }
 
     private function authorizeOwner(Order $order, User $user): void
@@ -200,7 +313,7 @@ class OrderController extends Controller
     public function adminIndex(Request $request): AnonymousResourceCollection
     {
         $orders = Order::query()
-            ->with(['user:id,name,email', 'items.drink'])
+            ->with(['user:id,name,email', 'items.drink', 'latestPayment'])
             ->when(
                 $request->filled('status'),
                 fn ($query) => $query->where('status', $request->string('status')->toString()),
@@ -217,7 +330,7 @@ class OrderController extends Controller
 
     public function adminShow(Order $order): OrderResource
     {
-        return new OrderResource($order->load(['user:id,name,email', 'items.drink']));
+        return new OrderResource($order->load(['user:id,name,email', 'items.drink', 'latestPayment']));
     }
 
     /**
@@ -237,7 +350,27 @@ class OrderController extends Controller
         $previousStatus = $order->status->value;
 
         DB::transaction(function () use ($order, $targetStatus): void {
-            $order->update(['status' => $targetStatus]);
+            $updates = ['status' => $targetStatus];
+
+            if (
+                $targetStatus === OrderStatus::Done
+                && $order->payment_method === PaymentMethod::Cash
+                && $order->payment_status !== PaymentStatus::Paid
+            ) {
+                $updates['payment_status'] = PaymentStatus::Paid;
+            }
+
+            $order->update($updates);
+
+            if ($targetStatus === OrderStatus::Done && $order->payment_method === PaymentMethod::Cash) {
+                $cashPayment = $order->payments()->where('provider', 'cash')->lockForUpdate()->first();
+                if ($cashPayment !== null && $cashPayment->status !== PaymentStatus::Paid) {
+                    $cashPayment->update([
+                        'status' => PaymentStatus::Paid,
+                        'paid_at' => $cashPayment->paid_at ?? now(),
+                    ]);
+                }
+            }
 
             if ($targetStatus === OrderStatus::Done && $order->user !== null) {
                 $customer = $order->user;
@@ -268,7 +401,7 @@ class OrderController extends Controller
             }
         }
 
-        $order->load(['user:id,name,email', 'items.drink']);
+        $order->refresh()->load(['user:id,name,email', 'items.drink', 'latestPayment']);
         $this->broadcastSafely(new OrderStatusUpdated($order, $previousStatus), $order->id);
 
         return new OrderResource($order);
@@ -281,26 +414,32 @@ class OrderController extends Controller
     {
         $order = Order::query()
             ->where('tracking_token', $trackingToken)
-            ->with('items.drink')
+            ->with(['items.drink', 'latestPayment'])
             ->firstOrFail();
 
         return new OrderTrackingResource($order);
     }
 
     /**
-     * Admin KDS: lấy toàn bộ đơn pending, confirmed (FIFO) và done trong 30 phút gần nhất.
+     * Admin KDS: lấy toàn bộ đơn pending, confirmed (FIFO, chỉ đơn tiền mặt hoặc online đã thanh toán)
+     * và done trong 30 phút gần nhất.
      */
     public function kdsIndex(): AnonymousResourceCollection
     {
         $now = now();
         $activeOrders = Order::query()
-            ->with(['user:id,name,email', 'items.drink'])
+            ->with(['user:id,name,email', 'items.drink', 'latestPayment'])
             ->whereIn('status', [OrderStatus::Pending->value, OrderStatus::Confirmed->value])
+            ->where(function ($query): void {
+                $query
+                    ->where('payment_method', '!=', PaymentMethod::OnlineQr->value)
+                    ->orWhere('payment_status', PaymentStatus::Paid->value);
+            })
             ->oldest('created_at')
             ->get();
 
         $recentDoneOrders = Order::query()
-            ->with(['user:id,name,email', 'items.drink'])
+            ->with(['user:id,name,email', 'items.drink', 'latestPayment'])
             ->where('status', OrderStatus::Done->value)
             ->where('updated_at', '>=', $now->copy()->subMinutes(30))
             ->latest('updated_at')
@@ -312,28 +451,6 @@ class OrderController extends Controller
                     'server_time' => $now->toIso8601String(),
                 ],
             ]);
-    }
-
-    private function resolveServingTemperature(Drink $drink, ?string $requested, mixed $weatherTemperature): string
-    {
-        if ($drink->temperature_type === TemperatureType::Hot) {
-            return 'hot';
-        }
-
-        if ($drink->temperature_type === TemperatureType::Cold) {
-            return 'cold';
-        }
-
-        if ($requested === 'hot' || $requested === 'cold') {
-            return $requested;
-        }
-
-        $coldMax = (float) config('recommendation.context_popularity.cold_max_temp', 22.0);
-        if (is_numeric($weatherTemperature) && (float) $weatherTemperature <= $coldMax) {
-            return 'hot';
-        }
-
-        return 'cold';
     }
 
     private function notifyOrderCreated(Order $order, ?User $customer): void

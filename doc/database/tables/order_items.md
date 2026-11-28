@@ -12,11 +12,14 @@ Lưu chi tiết từng món trong 1 đơn hàng (đơn hàng có thể gồm nhi
 | `order_id` | BIGINT UNSIGNED | NO | | FK → `orders.id`, INDEX | Đơn hàng chứa dòng này |
 | `drink_id` | BIGINT UNSIGNED | NO | | FK → `drinks.id`, INDEX | Món được đặt |
 | `quantity` | SMALLINT UNSIGNED | NO | `1` | | Số lượng |
+| `size` | VARCHAR(5) | NO | `'M'` | | Kích cỡ (`S`, `M`, `L` — đơn mới mặc định `S`, dữ liệu cũ trước SPEC-06 giữ `'M'`) |
+| `size_surcharge` | DECIMAL(10,2) | NO | `0` | | Phụ thu kích cỡ snapshot lúc đặt |
 | `sugar_level` | ENUM('0','30','50','70','100') | NO | `'100'` | | % đường đã chọn cho món này |
 | `ice_level` | ENUM('no_ice','less_ice','normal_ice','extra_ice') | NO | `'normal_ice'` | | Mức đá đã chọn cho món này |
+| `toppings_snapshot` | JSON | YES | NULL | | Danh sách topping đã chọn snapshot `[{id, name, price}]` (tối đa 3) |
 | `note` | VARCHAR(255) | YES | NULL | | Ghi chú thêm của khách |
-| `unit_price` | DECIMAL(10,2) | NO | | | Đơn giá snapshot tại thời điểm đặt |
-| `subtotal` | DECIMAL(10,2) | NO | | | `unit_price * quantity` |
+| `unit_price` | DECIMAL(10,2) | NO | | | Đơn giá gốc snapshot của món tại thời điểm đặt |
+| `subtotal` | DECIMAL(10,2) | NO | | | `(unit_price + size_surcharge + Σtopping_price) * quantity` |
 | `created_at` | TIMESTAMP | YES | NULL | | |
 | `updated_at` | TIMESTAMP | YES | NULL | | |
 

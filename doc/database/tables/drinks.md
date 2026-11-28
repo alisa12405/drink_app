@@ -13,7 +13,8 @@ Danh mục menu đồ uống của quán — phục vụ UC-03 (xem menu), UC-08
 | `description` | TEXT | YES | NULL | | Mô tả món (hiển thị cho khách) |
 | `ingredients` | TEXT | YES | NULL | | Nguyên liệu, dạng mô tả text |
 | `category` | VARCHAR(100) | NO | | INDEX | Danh mục, VD "trà sữa", "cà phê", "nước ép", "trà trái cây" |
-| `price` | DECIMAL(10,2) | NO | | | Đơn giá (VNĐ) |
+| `price` | DECIMAL(10,2) | NO | | | Đơn giá gốc Size S (VNĐ) |
+| `size_options` | JSON | YES | NULL | | Cấu hình phụ thu theo size riêng của món (VD `{"M":0,"L":8000}`); nếu `NULL` dùng mặc định `S:+0, M:+5000, L:+10000` trong `config/menu.php` |
 | `calories` | INT UNSIGNED | YES | NULL | | Số calo ước tính |
 | `temperature_type` | ENUM('hot','cold','both') | NO | `'both'` | INDEX | Loại nhiệt độ phục vụ được |
 | `tags` | JSON | YES | NULL | | Mảng string, VD `["best_seller","ít_ngọt"]` |

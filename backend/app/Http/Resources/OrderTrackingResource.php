@@ -2,6 +2,8 @@
 
 namespace App\Http\Resources;
 
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Models\Order;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -24,6 +26,20 @@ class OrderTrackingResource extends JsonResource
             'id' => $this->id,
             'customer_name' => $this->customer_name,
             'status' => $this->status->value,
+            'payment_method' => $this->payment_method?->value ?? PaymentMethod::Cash->value,
+            'payment_status' => $this->payment_status?->value ?? PaymentStatus::Unpaid->value,
+            'payment' => $this->whenLoaded(
+                'latestPayment',
+                function () {
+                    if ($this->latestPayment === null) {
+                        return null;
+                    }
+
+                    $this->latestPayment->setRelation('order', $this->resource);
+
+                    return new PaymentResource($this->latestPayment);
+                },
+            ),
             'total_price' => $this->total_price,
             'table_label' => $this->table_label,
             'order_type' => $snapshot['order_type'] ?? null,

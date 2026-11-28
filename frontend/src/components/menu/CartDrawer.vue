@@ -153,10 +153,10 @@ onBeforeUnmount(() => {
                 <h4 class="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                   {{ item.name }}
                 </h4>
-                <p class="text-[11px] text-muted-foreground mt-0.5 truncate">
+                <p class="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
                   {{ formatOrderItemOptions(item) }}
                 </p>
-                <p class="text-xs font-heading font-bold text-primary mt-0.5">
+                <p class="text-xs font-mono tabular-nums font-bold text-primary mt-0.5">
                   {{ (item.price * item.quantity).toLocaleString('vi-VN') }}đ
                 </p>
 
@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
           <div v-if="cart.length > 0" class="p-6 border-t border-border bg-muted/20 flex flex-col gap-3">
             <div class="flex items-center justify-between text-base">
               <span class="text-muted-foreground font-medium">Tạm tính</span>
-              <span class="font-heading font-extrabold text-xl text-primary">
+              <span class="font-mono tabular-nums font-extrabold text-xl text-primary">
                 {{ cartTotal.toLocaleString('vi-VN') }}đ
               </span>
             </div>

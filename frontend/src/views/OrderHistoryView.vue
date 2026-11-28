@@ -11,6 +11,9 @@ import {
   formatOrderItemOptions,
   getCategoryEmoji,
   getOrderTypeInfo,
+  getPaymentMethodLabel,
+  getPaymentStatusBadgeClass,
+  getPaymentStatusLabel,
 } from '@/constants/drinkOptions'
 import AppNavbar from '@/components/layout/AppNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
@@ -64,6 +67,7 @@ onMounted(() => {
       const target = orders.value.find((item) => item.id === updated.id)
       if (target) {
         target.status = updated.status
+        target.payment_status = updated.payment_status ?? target.payment_status
         target.updated_at = updated.updated_at
       }
     }
@@ -193,12 +197,20 @@ async function submitRating(orderId, drinkId) {
                 <span>{{ new Date(order.created_at).toLocaleString('vi-VN') }}</span>
               </div>
             </div>
-            <span
-              class="shrink-0 text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
-              :class="statusBadgeClass(order.status)"
-            >
-              {{ statusLabel(order.status) }}
-            </span>
+            <div class="flex flex-col items-end gap-1.5 shrink-0">
+              <span
+                class="text-xs font-semibold px-2.5 py-1 rounded-full whitespace-nowrap"
+                :class="statusBadgeClass(order.status)"
+              >
+                {{ statusLabel(order.status) }}
+              </span>
+              <span
+                class="text-[11px] font-semibold px-2 py-0.5 rounded-full whitespace-nowrap"
+                :class="getPaymentStatusBadgeClass(order.payment_status)"
+              >
+                {{ getPaymentMethodLabel(order.payment_method) }} · {{ getPaymentStatusLabel(order.payment_status) }}
+              </span>
+            </div>
           </div>
 
           <ul class="flex flex-col gap-4 py-4">
@@ -288,7 +300,7 @@ async function submitRating(orderId, drinkId) {
                 Theo dõi trực tiếp
               </BaseButton>
               <BaseButton
-                v-if="order.status === 'pending'"
+                v-if="order.status === 'pending' && !(order.payment_method === 'online_qr' && order.payment_status === 'paid')"
                 :full-width="false"
                 variant="danger"
                 :disabled="cancellingId === order.id"

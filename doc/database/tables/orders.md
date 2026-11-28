@@ -13,8 +13,11 @@ Lưu đơn hàng của khách — phục vụ UC-05 (đặt đồ uống), UC-06
 | `dining_table_id` | BIGINT UNSIGNED | YES | NULL | FK → `dining_tables.id` (`nullOnDelete`) | Bàn phục vụ (khi đặt qua QR tại bàn hoặc chọn tại quán) |
 | `table_label` | VARCHAR(100) | YES | NULL | | Snapshot tên bàn tại thời điểm đặt đơn |
 | `tracking_token` | VARCHAR(64) | YES | NULL | UNIQUE | Token ngẫu nhiên 32 ký tự hex theo dõi tiến trình đơn real-time |
+| `idempotency_key` | VARCHAR(64) | YES | NULL | UNIQUE | Khoá chống đặt trùng đơn khi bấm đúp / retry (`Idempotency-Key` header) |
 | `customer_name` | VARCHAR(100) | YES | NULL | | Snapshot tên hiển thị của customer/guest lúc đặt |
 | `status` | ENUM('pending','confirmed','done','cancelled') | NO | `'pending'` | INDEX | Trạng thái đơn hàng |
+| `payment_method` | VARCHAR(20) | NO | `'cash'` | INDEX (`payment_method`, `payment_status`, `status`) | Phương thức thanh toán (`cash` / `online_qr`) |
+| `payment_status` | VARCHAR(30) | NO | `'unpaid'` | | Trạng thái thanh toán (`unpaid` / `pending_payment` / `paid` / `failed` / `expired` / `refunded`) |
 | `total_price` | DECIMAL(10,2) | NO | | | Tổng tiền = Σ(`order_items.subtotal`) |
 | `context_snapshot` | JSON | YES | NULL | | Ngữ cảnh lúc đặt: `{hour, weather, temperature, occasion}` |
 | `created_at` | TIMESTAMP | YES | NULL | INDEX | Thời điểm tạo đơn |

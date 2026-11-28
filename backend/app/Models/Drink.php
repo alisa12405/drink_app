@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\DrinkSize;
 use App\Enums\TemperatureType;
 use Database\Factories\DrinkFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
     'ingredients',
     'category',
     'price',
+    'size_options',
     'calories',
     'temperature_type',
     'tags',
@@ -40,6 +42,7 @@ class Drink extends Model
     {
         return [
             'price' => 'decimal:2',
+            'size_options' => 'array',
             'calories' => 'integer',
             'temperature_type' => TemperatureType::class,
             'tags' => 'array',
@@ -47,6 +50,39 @@ class Drink extends Model
             'is_available' => 'boolean',
             'description_embedding' => 'array',
         ];
+    }
+
+    /**
+     * Trả bảng phụ thu theo size (giữ đúng thứ tự S -> M -> L), fallback về config/menu.php.
+     *
+     * @return array<string, float>
+     */
+    public function effectiveSizeOptions(): array
+    {
+        $configured = is_array($this->size_options) && $this->size_options !== []
+            ? $this->size_options
+            : config('menu.default_size_options', ['S' => 0, 'M' => 5000, 'L' => 10000]);
+
+        $resolved = [];
+        foreach (DrinkSize::cases() as $size) {
+            if (array_key_exists($size->value, $configured) && is_numeric($configured[$size->value])) {
+                $resolved[$size->value] = max(0, (float) $configured[$size->value]);
+            }
+        }
+
+        return $resolved !== [] ? $resolved : ['S' => 0.0, 'M' => 5000.0, 'L' => 10000.0];
+    }
+
+    public function defaultSize(): DrinkSize
+    {
+        $options = $this->effectiveSizeOptions();
+        $defaultCode = (string) config('menu.default_size', DrinkSize::S->value);
+
+        if (array_key_exists($defaultCode, $options)) {
+            return DrinkSize::from($defaultCode);
+        }
+
+        return DrinkSize::from((string) array_key_first($options));
     }
 
     /**

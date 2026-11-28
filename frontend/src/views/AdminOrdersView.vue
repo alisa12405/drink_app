@@ -1,13 +1,16 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { MapPin, PackageOpen } from 'lucide-vue-next'
-import { adminOrdersApi } from '@/services/adminApi'
+import { Banknote, CheckCircle2, MapPin, PackageOpen } from 'lucide-vue-next'
+import { adminOrdersApi, adminPaymentsApi } from '@/services/adminApi'
 import {
   ORDER_STATUS_LABELS,
   ORDER_STATUS_BADGE_CLASSES,
   formatOrderItemOptions,
   getCategoryEmoji,
   getOrderTypeInfo,
+  getPaymentMethodLabel,
+  getPaymentStatusBadgeClass,
+  getPaymentStatusLabel,
 } from '@/constants/drinkOptions'
 import AdminNavbar from '@/components/layout/AdminNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
@@ -108,6 +111,35 @@ async function changeStatus(order, status) {
   }
 }
 
+async function markCashPaid(order) {
+  const key = `${order.id}:cash-paid`
+  updatingKey.value = key
+  listError.value = ''
+  try {
+    await adminOrdersApi.markCashPaid(order.id)
+    await loadOrders(meta.current_page)
+  } catch (error) {
+    listError.value = error.response?.data?.message || 'Không thể xác nhận đã thu tiền.'
+  } finally {
+    updatingKey.value = ''
+  }
+}
+
+async function simulateSepayPaid(order) {
+  if (!order.payment?.id) return
+  const key = `${order.id}:simulate-paid`
+  updatingKey.value = key
+  listError.value = ''
+  try {
+    await adminPaymentsApi.simulatePaid(order.payment.id)
+    await loadOrders(meta.current_page)
+  } catch (error) {
+    listError.value = error.response?.data?.message || 'Không thể giả lập thanh toán SePay.'
+  } finally {
+    updatingKey.value = ''
+  }
+}
+
 </script>
 
 <template>
@@ -179,6 +211,12 @@ async function changeStatus(order, status) {
               >
                 {{ statusLabel(order.status) }}
               </span>
+              <span
+                class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full whitespace-nowrap"
+                :class="getPaymentStatusBadgeClass(order.payment_status)"
+              >
+                {{ getPaymentMethodLabel(order.payment_method) }} · {{ getPaymentStatusLabel(order.payment_status) }}
+              </span>
             </div>
           </div>
 
@@ -207,7 +245,27 @@ async function changeStatus(order, status) {
             </span>
 
             <div class="flex gap-2 flex-wrap">
-              <span v-if="nextActionsFor(order).length === 0" class="text-xs text-muted-foreground">Không còn thao tác</span>
+              <BaseButton
+                v-if="order.payment_method === 'cash' && order.payment_status === 'unpaid' && order.status !== 'cancelled'"
+                :full-width="false"
+                variant="secondary"
+                :disabled="updatingKey === `${order.id}:cash-paid`"
+                @click="markCashPaid(order)"
+              >
+                <Banknote :size="15" />
+                {{ updatingKey === `${order.id}:cash-paid` ? 'Đang ghi nhận…' : 'Đã thu tiền' }}
+              </BaseButton>
+              <BaseButton
+                v-if="order.payment?.can_simulate_paid"
+                :full-width="false"
+                variant="secondary"
+                :disabled="updatingKey === `${order.id}:simulate-paid`"
+                @click="simulateSepayPaid(order)"
+              >
+                <CheckCircle2 :size="15" />
+                {{ updatingKey === `${order.id}:simulate-paid` ? 'Đang giả lập…' : 'Giả lập thanh toán SePay' }}
+              </BaseButton>
+              <span v-if="nextActionsFor(order).length === 0" class="text-xs text-muted-foreground self-center">Không còn thao tác</span>
               <BaseButton
                 v-for="action in nextActionsFor(order)"
                 :key="action.status"

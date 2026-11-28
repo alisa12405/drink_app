@@ -65,4 +65,21 @@ return [
         'rate_limit_per_minute' => (int) env('RECOMMENDATION_RATE_LIMIT_PER_MINUTE', 5),
     ],
 
+    'sepay' => [
+        'pg_env' => env('SEPAY_PG_ENV', 'sandbox'),
+        'pg_merchant_id' => env('SEPAY_PG_MERCHANT_ID', ''),
+        'pg_secret_key' => env('SEPAY_PG_SECRET_KEY', ''),
+        'pg_payment_method' => env('SEPAY_PG_PAYMENT_METHOD', 'BANK_TRANSFER'),
+        'pg_return_base_url' => env('SEPAY_PG_RETURN_BASE_URL', ''),
+        'bank_code' => env('SEPAY_BANK_CODE', ''),
+        'account_number' => env('SEPAY_ACCOUNT_NUMBER', ''),
+        'account_name' => env('SEPAY_ACCOUNT_NAME', ''),
+        'webhook_api_key' => env('SEPAY_WEBHOOK_API_KEY', ''),
+        'qr_base_url' => env('SEPAY_QR_BASE_URL', 'https://qr.sepay.vn/img'),
+        'qr_template' => env('SEPAY_QR_TEMPLATE', 'compact'),
+        'code_prefix' => env('SEPAY_CODE_PREFIX', 'SD'),
+        'expire_minutes' => (int) env('SEPAY_EXPIRE_MINUTES', 15),
+        'sandbox_simulate' => filter_var(env('PAYMENT_SANDBOX_SIMULATE', false), FILTER_VALIDATE_BOOL),
+    ],
+
 ];

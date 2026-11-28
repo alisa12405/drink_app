@@ -16,10 +16,22 @@ export const adminDrinksApi = {
   backfillEmbeddings: (payload = {}) => apiClient.post('/admin/drinks/backfill-embeddings', payload),
 }
 
+export const adminToppingsApi = {
+  list: () => apiClient.get('/admin/toppings'),
+  create: (payload) => apiClient.post('/admin/toppings', payload),
+  update: (id, payload) => apiClient.put(`/admin/toppings/${id}`, payload),
+  remove: (id) => apiClient.delete(`/admin/toppings/${id}`),
+}
+
 export const adminOrdersApi = {
   list: (params) => apiClient.get('/admin/orders', { params }),
   show: (id) => apiClient.get(`/admin/orders/${id}`),
   updateStatus: (id, status) => apiClient.patch(`/admin/orders/${id}/status`, { status }),
+  markCashPaid: (id) => apiClient.patch(`/admin/orders/${id}/payment`),
+}
+
+export const adminPaymentsApi = {
+  simulatePaid: (paymentId) => apiClient.post(`/admin/payments/${paymentId}/simulate-paid`),
 }
 
 export const adminKdsApi = {

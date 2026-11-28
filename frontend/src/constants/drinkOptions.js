@@ -46,16 +46,110 @@ export const SERVING_TEMPERATURE_OPTIONS = [
   { value: 'cold', label: 'Dùng lạnh / đá', icon: '🧊' },
 ]
 
+export const DRINK_SIZE_ORDER = ['S', 'M', 'L']
+
+export const DEFAULT_SIZE_OPTIONS = {
+  S: 0,
+  M: 5000,
+  L: 10000,
+}
+
+export const DRINK_SIZE_LABELS = {
+  S: 'Size S',
+  M: 'Size M',
+  L: 'Size L',
+}
+
+export const MAX_TOPPINGS_PER_ITEM = 3
+
+export function getDrinkSizeOptions(drink) {
+  const source =
+    drink?.size_options && typeof drink.size_options === 'object' && Object.keys(drink.size_options).length > 0
+      ? drink.size_options
+      : DEFAULT_SIZE_OPTIONS
+
+  const resolved = []
+  for (const code of DRINK_SIZE_ORDER) {
+    if (Object.hasOwn(source, code) && Number.isFinite(Number(source[code]))) {
+      resolved.push({
+        value: code,
+        label: DRINK_SIZE_LABELS[code] ?? `Size ${code}`,
+        surcharge: Math.max(0, Number(source[code])),
+      })
+    }
+  }
+
+  return resolved.length > 0
+    ? resolved
+    : DRINK_SIZE_ORDER.map((code) => ({
+        value: code,
+        label: DRINK_SIZE_LABELS[code],
+        surcharge: DEFAULT_SIZE_OPTIONS[code],
+      }))
+}
+
+export const PAYMENT_METHOD_OPTIONS = [
+  { value: 'cash', label: 'Tiền mặt tại quầy', description: 'Thanh toán trực tiếp cho nhân viên khi nhận món' },
+  { value: 'online_qr', label: 'Chuyển khoản VietQR (SePay)', description: 'Quét mã QR ngân hàng — hệ thống tự xác nhận trong vài giây' },
+]
+
+export const PAYMENT_STATUS_LABELS = {
+  unpaid: 'Chưa thu tiền',
+  pending_payment: 'Chờ chuyển khoản VietQR',
+  paid: 'Đã thanh toán',
+  failed: 'Thanh toán thất bại',
+  expired: 'Hết hạn thanh toán',
+  refunded: 'Đã hoàn tiền',
+}
+
+export const PAYMENT_STATUS_BADGE_CLASSES = {
+  unpaid: 'bg-amber-50 text-amber-800 border border-amber-200',
+  pending_payment: 'bg-sky-50 text-sky-800 border border-sky-200',
+  paid: 'bg-emerald-50 text-emerald-800 border border-emerald-200',
+  failed: 'bg-rose-50 text-rose-700 border border-rose-200',
+  expired: 'bg-slate-100 text-slate-600 border border-slate-200',
+  refunded: 'bg-purple-50 text-purple-700 border border-purple-200',
+}
+
+export function getPaymentMethodLabel(method) {
+  return PAYMENT_METHOD_OPTIONS.find((opt) => opt.value === method)?.label ?? 'Tiền mặt tại quầy'
+}
+
+export function getPaymentStatusLabel(status) {
+  return PAYMENT_STATUS_LABELS[status] ?? status ?? 'Chưa thu tiền'
+}
+
+export function getPaymentStatusBadgeClass(status) {
+  return PAYMENT_STATUS_BADGE_CLASSES[status] ?? 'bg-secondary text-secondary-foreground'
+}
+
 export function getIceLabel(value) {
   return ICE_OPTIONS.find((opt) => opt.value === value)?.label ?? value
 }
 
 export function formatOrderItemOptions(item) {
-  const sugar = `${item.sugar_level}% đường`
-  if (item.serving_temperature === 'hot') {
-    return `${sugar} · 🔥 Dùng nóng`
+  const parts = []
+  if (item.size) {
+    parts.push(`Size ${item.size}`)
   }
-  return `${sugar} · 🧊 ${getIceLabel(item.ice_level)}`
+  parts.push(`${item.sugar_level}% đường`)
+  if (item.serving_temperature === 'hot') {
+    parts.push('Dùng nóng')
+  } else {
+    parts.push(getIceLabel(item.ice_level))
+  }
+
+  const toppings = Array.isArray(item.toppings_snapshot)
+    ? item.toppings_snapshot
+    : Array.isArray(item.toppings)
+      ? item.toppings
+      : []
+
+  if (toppings.length > 0) {
+    parts.push(`+ ${toppings.map((t) => t.name).join(', ')}`)
+  }
+
+  return parts.join(' · ')
 }
 
 export function resolveDefaultDrinkOptions(drink, preference = null, weatherTemperature = null) {

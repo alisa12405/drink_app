@@ -7,10 +7,12 @@ use App\Http\Controllers\Api\DiningTableController;
 use App\Http\Controllers\Api\DrinkController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\OrderController;
+use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PreferenceController;
 use App\Http\Controllers\Api\RatingController;
 use App\Http\Controllers\Api\RecommendationController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\ToppingController;
 use Illuminate\Support\Facades\Route;
 
 $surface = AppSurface::current();
@@ -43,10 +45,15 @@ if ($surface->allowsPublic()) {
         Route::get('drinks', [DrinkController::class, 'index']);
         Route::get('drinks/{drink}/related', [DrinkController::class, 'related']);
         Route::get('drinks/{drink}', [DrinkController::class, 'show']);
+        Route::get('toppings', [ToppingController::class, 'index']);
         Route::get('tables/{code}', [DiningTableController::class, 'showPublic'])
             ->middleware('throttle:60,1');
         Route::get('orders/track/{trackingToken}', [OrderController::class, 'track'])
             ->middleware('throttle:30,1');
+        Route::post('orders/track/{trackingToken}/verify-payment', [PaymentController::class, 'verifyTrackedPayment'])
+            ->middleware('throttle:20,1');
+        Route::post('payments/webhook/{provider}', [PaymentController::class, 'webhook'])
+            ->middleware('throttle:60,1');
         Route::get('recommendation-context', [RecommendationController::class, 'context'])
             ->middleware('throttle:60,1');
         Route::post('orders', [OrderController::class, 'store'])
@@ -91,7 +98,14 @@ if ($surface->allowsAdmin()) {
             Route::get('orders', [OrderController::class, 'adminIndex']);
             Route::get('orders/{order}', [OrderController::class, 'adminShow']);
             Route::patch('orders/{order}/status', [OrderController::class, 'updateStatus']);
+            Route::patch('orders/{order}/payment', [PaymentController::class, 'markCashPaid']);
+            Route::post('payments/{payment}/simulate-paid', [PaymentController::class, 'simulatePaid']);
             Route::get('kds/orders', [OrderController::class, 'kdsIndex']);
+
+            Route::get('toppings', [ToppingController::class, 'adminIndex']);
+            Route::post('toppings', [ToppingController::class, 'store']);
+            Route::put('toppings/{topping}', [ToppingController::class, 'update']);
+            Route::delete('toppings/{topping}', [ToppingController::class, 'destroy']);
 
             Route::get('tables', [DiningTableController::class, 'adminIndex']);
             Route::post('tables', [DiningTableController::class, 'store']);

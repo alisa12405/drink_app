@@ -28,6 +28,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             DrinkSeeder::class,
             DiningTableSeeder::class,
+            ToppingSeeder::class,
         ]);
     }
 }

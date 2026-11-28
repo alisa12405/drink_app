@@ -1,7 +1,7 @@
 # Smart Drink — Project Guide & Task Tracker for Coding Agents
 
-> Cập nhật theo lần rà soát repository ngày **2026-11-27**, branch `fix`.
-> Dự án chạy thực tế theo kiến trúc **Dual-Surface Docker Stack** (11 container, gồm `reverb` WebSocket): trang khách hàng public tại [https://drinks.hmmh.click](https://drinks.hmmh.click) (`APP_SURFACE=public`), còn Cổng Quản trị chạy cục bộ trên máy host tại `http://127.0.0.1:8088` (`APP_SURFACE=admin`) với tài khoản quản trị được khởi tạo cục bộ (không lưu mật khẩu thật trong repository; xem `DEPLOY.md`).
+> Cập nhật theo lần rà soát repository ngày **2026-11-28**, branch `v2`.
+> Dự án chạy thực tế theo kiến trúc **Dual-Surface Docker Stack** (12 container, gồm `reverb` WebSocket và `scheduler` `schedule:work`): trang khách hàng public tại [https://drinks.hmmh.click](https://drinks.hmmh.click) (`APP_SURFACE=public`), còn Cổng Quản trị chạy cục bộ trên máy host tại `http://127.0.0.1:8088` (`APP_SURFACE=admin`) với tài khoản quản trị được khởi tạo cục bộ (không lưu mật khẩu thật trong repository; xem `DEPLOY.md`).
 > Đây là điểm bắt đầu dành cho mọi coding agent. Đọc file này trước khi sửa code, sau đó đọc tài liệu và file nguồn liên quan trực tiếp đến task.
 
 ## 1. Mục tiêu và cách dùng tài liệu
@@ -182,10 +182,12 @@ users 1 ── * notifications
 |---|---|---|
 | `users` | name, email, hashed password, role, is_active | email unique; role customer/admin; inactive không đăng nhập được |
 | `user_preferences` | taste tags, default sugar/ice, allergy, profile text/vector | `user_id` unique, cascade khi xóa user |
-| `drinks` | nội dung, category, price, temperature, tags, image URL/path, availability, vector | soft delete; upload ảnh lưu disk public; public chỉ thấy available và chưa xóa |
-| `orders` | nullable user, dining_table_id, table_label, tracking_token, customer name, status, total, context snapshot | guest dùng `user_id=null`; giá/ngữ cảnh/tên/nhãn bàn là snapshot; `tracking_token` 32 ký tự |
+| `drinks` | nội dung, category, price (Size S), `size_options`, temperature, tags, image URL/path, availability, vector | soft delete; upload ảnh lưu disk public; mặc định `S:+0, M:+5000, L:+10000` qua `config/menu.php` |
+| `toppings` | name, price, `allergens`, `is_available` | soft delete; tối đa 3 topping/ly; đồng bộ lọc dị ứng `AllergenTag` |
+| `orders` | nullable user, dining_table_id, table_label, tracking_token, `idempotency_key`, customer name, status, `payment_method`, `payment_status`, total, context snapshot | guest dùng `user_id=null`; chống đặt trùng `Idempotency-Key`; giá/ngữ cảnh/bàn là snapshot |
+| `payments` | order_id, provider, transaction_code (unique), provider_ref, amount, status, checkout_url, expires_at, paid_at | `cash` hoặc `sepay` (`gateway` qua SDK `sepay/sepay-pg` hoặc `vietqr`); xác thực `X-Secret-Key` / `Authorization: Apikey` + `lockForUpdate()`; quá 15 phút tự huỷ qua `orders:expire-unpaid` |
 | `dining_tables` | code (unique), name, capacity, is_active | QR bàn (`B01`–`B10`); không xoá khi còn đơn `pending`/`confirmed` |
-| `order_items` | drink, quantity, sugar, ice, note, unit price, subtotal | giữ giá lúc mua; cascade theo order, restrict drink |
+| `order_items` | drink, quantity, `size`, `size_surcharge`, sugar, ice, `toppings_snapshot`, note, unit price, subtotal | `(unit_price + size_surcharge + Σtopping_price) * quantity`; cascade theo order, restrict drink |
 | `ratings` | user/drink/order, 1–5, comment | unique `(user_id, order_id, drink_id)`; chỉ đơn done; không sửa sau khi gửi |
 | `recommendation_logs` | context, candidates, final rank, explanation | append-only, không có `updated_at` |
 | `notifications` | UUID, polymorphic owner, type, JSON data, read_at | chỉ owner được đọc; lưu bền trong MySQL |
@@ -195,6 +197,9 @@ Enum là hợp đồng giữa DB/PHP/JS:
 - `UserRole`: `customer`, `admin`
 - `OrderStatus`: `pending`, `confirmed`, `done`, `cancelled`
 - `OrderType`: `dine_in`, `takeaway` (lưu trong JSON, không có cột riêng)
+- `DrinkSize`: `S`, `M`, `L`
+- `PaymentMethod`: `cash`, `online_qr`
+- `PaymentStatus`: `unpaid`, `pending_payment`, `paid`, `failed`, `expired`, `refunded`
 - `SugarLevel`: `0`, `30`, `50`, `70`, `100`
 - `IceLevel`: `no_ice`, `less_ice`, `normal_ice`, `extra_ice`
 - `TemperatureType`: `hot`, `cold`, `both`
@@ -214,14 +219,17 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | POST | `/api/auth/login` | Public | email/password |
 | POST | `/api/auth/logout` | User | xóa toàn bộ token user |
 | GET | `/api/auth/me` | User | user hiện tại |
-| GET | `/api/drinks` | Public | optional `category`; chỉ available |
+| GET | `/api/drinks` | Public | optional `category`; chỉ available (kèm `size_options`) |
 | GET | `/api/drinks/{drink}` | Public | 404 nếu unavailable |
 | GET | `/api/drinks/{drink}/image` | Public | stream ảnh upload của món |
+| GET | `/api/toppings` | Public | danh sách topping đang còn hàng (`is_available = true`) |
 | GET | `/api/tables/{code}` | Public | xác thực bàn đang hoạt động khi quét QR |
 | GET | `/api/orders/track/{trackingToken}` | Public (30/phút) | theo dõi tiến trình đơn real-time cho Guest/Customer (ẩn PII) |
+| POST | `/api/orders/track/{trackingToken}/verify-payment` | Public (20/phút) | đối soát trạng thái thanh toán với SePay PG API (`sepay/sepay-pg`) khi redirect về |
+| POST | `/api/payments/webhook/{provider}` | Public (SePay IPN / Apikey) | nhận SePay PG IPN (`X-Secret-Key`, `ORDER_PAID`) hoặc Bank Webhook (`Apikey`, `transferType: in`) idempotent |
 | POST | `/api/broadcasting/auth` | User + surface | xác thực kênh `private-admin.orders` (admin) và `private-user.{id}.orders` (public) |
 | GET | `/api/recommendation-context` | Public | giờ/thời tiết/gợi ý chung; optional lat/lon |
-| POST | `/api/orders` | Public + optional Sanctum | guest bắt buộc `customer_name`; token hợp lệ gắn order với user |
+| POST | `/api/orders` | Public + optional Sanctum | guest bắt buộc `customer_name`; hỗ trợ `size`, `topping_ids[]`, `payment_method`, header `Idempotency-Key` |
 
 ### Customer/authenticated
 
@@ -245,8 +253,11 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | POST | `/api/admin/drinks/{drink}/image` | upload JPG/PNG/WebP tối đa 5 MB |
 | GET | `/api/admin/orders` | optional status/user_id; phân trang 15 |
 | GET | `/api/admin/orders/{order}` | chi tiết + customer |
-| PATCH | `/api/admin/orders/{order}/status` | chuyển trạng thái hợp lệ (phát event WebSocket) |
-| GET | `/api/admin/kds/orders` | hàng đợi Barista KDS (`pending`, `confirmed`, `done` 30 phút gần nhất) |
+| PATCH | `/api/admin/orders/{order}/status` | chuyển trạng thái hợp lệ (tự thu tiền mặt khi `done`, phát event WebSocket) |
+| PATCH | `/api/admin/orders/{order}/payment` | đánh dấu đã thu tiền mặt tại quầy (`cash` → `paid`) |
+| POST | `/api/admin/payments/{payment}/simulate-paid` | giả lập webhook SePay kèm `Authorization: Apikey` thật (khi `PAYMENT_SANDBOX_SIMULATE=true`) |
+| GET | `/api/admin/kds/orders` | hàng đợi Barista KDS (`cash` hoặc `online_qr` đã `paid`, `done` 30 phút gần nhất) |
+| GET/POST/PUT/DELETE | `/api/admin/toppings` | CRUD topping phụ thu |
 | GET/POST/PUT/DELETE | `/api/admin/tables` | CRUD bàn & sinh/in mã QR |
 | GET | `/api/admin/reports/best-selling-drinks` | optional from/to/limit; mỗi món có `average_rating` theo thời điểm tạo đánh giá trong khoảng lọc |
 | GET | `/api/admin/reports/recommendation-effectiveness` | optional from/to/window_hours/limit |
@@ -322,10 +333,11 @@ Biến môi trường OpenAI/Weather đã được khai báo trong root/backend 
 - 2026-11-25: hoàn thành SPEC-01 (lọc cứng dị ứng `AllergenTag`/`DrinkAllergyFilterService`, phạt negative rating, đồng bộ implicit profile khi đơn `done`, lưu weather snapshot thật vào đơn hàng và nút gạt/cảnh báo dị ứng ở frontend). Full PHPUnit trên Docker image PHP 8.3 (SQLite in-memory) **98 test / 422 assertion pass**; Laravel Pint pass 23/23 file thay đổi; `docker compose build site` (ESLint + Vite production build) pass. Chưa chạy migration trực tiếp lên container MySQL đang chạy.
 - 2026-11-27: hoàn thành SPEC-04.5 (tách biệt Dual-Surface Docker Stack 10 container: trang public `https://drinks.hmmh.click` với `APP_SURFACE=public`/`VITE_APP_SURFACE=public` chặn 404 `/admin` & `/api/admin*`, bundle JS sạch 100% code admin, giữ chế độ demo AI cho tài khoản admin nhưng tước quyền xem/hủy đơn người khác và ẩn `NewOrderNotification`; Cổng Quản trị Local tại `http://127.0.0.1:8088` với `app-admin`/`webserver-admin`/`admin-site`). Full PHPUnit **145 test / 1,461 assertion pass**; Pint 11/11 pass; `docker compose build site admin-site` (Oxlint + ESLint + Vite build) pass; bundle & route audit sạch; triển khai đủ 10 container và live smoke test pass trên cả 2 URL.
 - 2026-11-27: hoàn thành SPEC-05 (Laravel Reverb WebSocket server container `reverb`, `/app` proxy tại Nginx, `OrderCreated` / `OrderStatusUpdated`, `dining_tables` + `DiningTableSeeder` 10 bàn `B01`–`B10`, Barista KDS `/admin/kds`, Quản lý bàn & In QR `/admin/tables`, quét QR `?table=B01` & `/track/:token` cho Guest/Customer, Echo + fallback polling 15s). Full PHPUnit trên image PHP 8.3 **153 test / 1,536 assertion pass**; Laravel Pint 25/25 + `RealtimeBroadcastTest` pass; `docker compose build site admin-site` (Oxlint + ESLint + Vite build) + audit bundle sạch (`CLEAN_PUBLIC_BUNDLE`); stack 11 container up/healthy, MySQL đã chạy migration + `DiningTableSeeder`, live smoke & WebSocket upgrade `/app` pass trên cả 2 surface.
+- 2026-11-28: hoàn thành SPEC-06 (Size `S` +0đ / `M` +5.000đ / `L` +10.000đ mặc định & cấu hình `size_options` từng món, `toppings` CRUD + `ToppingSeeder` 8 topping đồng bộ `AllergenTag`, `OrderPricingService` tính giá 100% ở backend + snapshot, chống đặt trùng `Idempotency-Key`, thanh toán **SePay VietQR** (`qr.sepay.vn`) + Webhook `Authorization: Apikey` + nút giả lập Admin Sandbox + xác nhận thu tiền mặt + `orders:expire-unpaid` chạy mỗi 5 phút qua container `scheduler`). Full PHPUnit trên image sạch `drink-app-app:latest` **163 test / 1,665 assertion pass**; Laravel Pint 43/43 file PHP thay đổi pass; `docker compose build site admin-site` + audit bundle sạch (`CLEAN_PUBLIC_BUNDLE`); stack 12 container hoạt động healthy, MySQL đã chạy migration + `ToppingSeeder --force` (8 topping).
 
 ## 10. Test map hiện có
 
-Backend hiện có **153 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation, TableAndTracking, RealtimeBroadcast và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
+Backend hiện có **163 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, OrderPricing, OrderIdempotency, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation, TableAndTracking, RealtimeBroadcast, ToppingManagement, PaymentWebhook, ExpireUnpaidOrders và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
 
 | Test file | Bao phủ |
 |---|---|
@@ -343,6 +355,11 @@ Backend hiện có **153 test methods** chạy pass (bao gồm feature tests cho
 | `EmbeddingJobTest.php` | nguồn embedding, ghi/xóa vector, record đã xóa |
 | `TableAndTrackingTest.php` | CRUD bàn QR, tra cứu `?table=`, snapshot đơn + `tracking_token`, KDS queue và `DiningTableSeeder` |
 | `RealtimeBroadcastTest.php` | dispatch `OrderCreated`/`OrderStatusUpdated` và phân quyền kênh Echo theo Dual-Surface |
+| `ToppingManagementTest.php` | `ToppingSeeder` idempotent, public filter available và CRUD topping kèm allergens |
+| `OrderPricingTest.php` | backend tính `(base + size_surcharge + toppings) * qty`, `size_options` từng món, validation tối đa 3 topping và `menu:scale-prices` |
+| `OrderIdempotencyTest.php` | chống đặt trùng qua `Idempotency-Key`, ownership conflict `409` và key quá dài `422` |
+| `PaymentWebhookTest.php` | SePay PG SDK (`sepay/sepay-pg` checkout, IPN `X-Secret-Key`, `verify-payment`) + VietQR (`Authorization: Apikey`, `transferType: in`, regex code, lệch tiền `422`, idempotent replay), Admin simulator, `markCashPaid` và KDS gating |
+| `ExpireUnpaidOrdersTest.php` | command `orders:expire-unpaid` tự huỷ đơn online quá 15 phút |
 | `Unit/Services/EmbeddingServiceTest.php` | cosine edge cases, response hợp lệ và malformed |
 | `Unit/Services/WeatherServiceTest.php` | normalize/cache và provider failure fallback |
 | `Unit/Services/DrinkAllergyFilterServiceTest.php` | suy luận `AllergenTag` (gồm ngoại lệ sữa yến mạch/đậu đỏ), lọc cứng theo tag + ghi chú tiếng Việt và không nới lỏng |
@@ -355,6 +372,8 @@ Khoảng trống test lớn nhất:
 ## 11. Task tracker
 
 ### 11.1 Đã hoàn thành trong code
+
+- [x] **SPEC-06 — Size (S/M/L), Topping Phụ thu & Thanh toán Online SePay (`sepay/sepay-pg` Payment Gateway + VietQR Fallback)**: chuẩn hóa enum `DrinkSize` (`S` +0đ mặc định / `M` +5.000đ / `L` +10.000đ qua `config/menu.php` + tuỳ biến `drinks.size_options` + command `menu:scale-prices`), `PaymentMethod`, `PaymentStatus`; tạo bảng `toppings` (`ToppingSeeder` 8 topping kèm `AllergenTag`), `payments`, mở rộng `orders` (`payment_method`, `payment_status`, `idempotency_key`) & `order_items` (`size`, `size_surcharge`, `toppings_snapshot`); `OrderPricingService` tính giá 100% ở server; `OrderController` hỗ trợ `Idempotency-Key` + `Cache::lock` + lọc KDS chỉ hiện đơn tiền mặt hoặc online đã `paid`; `SepayService` hỗ trợ 2 chế độ (`gateway` dùng SDK chính thức `sepay/sepay-pg` ký HMAC-SHA256 + IPN `X-Secret-Key` + đối soát `POST /api/orders/track/{trackingToken}/verify-payment`, hoặc `vietqr` sinh ảnh `https://qr.sepay.vn/img` + Bank Webhook `Authorization: Apikey` + `transferType === 'in'`) cùng `lockForUpdate()`, nút Admin `Đã thu tiền` & `Giả lập thanh toán SePay` (trên `APP_SURFACE=admin` + `PAYMENT_SANDBOX_SIMULATE=true`), và `orders:expire-unpaid` chạy mỗi 5 phút trong container `scheduler` (12 container stack); frontend cập nhật `DrinkDetailModal` (size + tối đa 3 topping + cảnh báo dị ứng), `CartDrawer`, `CheckoutView` (nút POST đã ký qua Cổng SePay hoặc ảnh VietQR + sao chép STK/nội dung CK + đếm ngược 15:00 + Echo live), `OrderTrackingView` (tự động xử lý `?payment=success|error|cancel` và `verify-payment`), `AdminMenuView` (tab Topping + Size món), `AdminOrdersView` & `AdminKdsView`. Bằng chứng: `doc/specs/SPEC-06_size-topping-and-online-payment.md`, 5 feature test mới (`ToppingManagementTest`, `OrderPricingTest`, `OrderIdempotencyTest`, `PaymentWebhookTest`, `ExpireUnpaidOrdersTest`), PHPUnit **165 test / 1,717 assertion pass**, Pint pass, `docker compose build site admin-site` + bundle audit sạch (`CLEAN_PUBLIC_BUNDLE`), 12/12 container hoạt động, live API smoke test pass và đã xác minh chuyển khoản thật thành công qua SePay Live ngày 2026-11-28.
 
 - [x] **SPEC-05 — Real-time WebSocket (Laravel Reverb), Màn hình Pha chế (Barista KDS) & Đặt món qua QR tại bàn**: tích hợp `laravel/reverb` chạy trên container riêng `reverb` (11 container Stack, không mở cổng host mới), cấu hình Nginx proxy `/app` trên cả `site` và `admin-site`, kích hoạt `/api/broadcasting/auth` trong `bootstrap/app.php` + `routes/channels.php` cô lập theo Dual-Surface (`private-admin.orders` chỉ cho admin trên `APP_SURFACE=admin`, từ chối 403 trên `public`; `private-user.{id}.orders` cho chủ đơn trên `public`; `order.track.{token}` cho Guest), phát `OrderCreated`/`OrderStatusUpdated` qua `ShouldBroadcastNow` an toàn (không chứa PII); tạo bảng `dining_tables`, `DiningTableSeeder` (10 bàn `B01`–`B10`), mở rộng `orders` (`dining_table_id`, `table_label`, `tracking_token`), CRUD bàn & KDS FIFO API `/api/admin/kds/orders` & `/api/admin/tables*`, public `/api/tables/{code}` & `/api/orders/track/{trackingToken}`; frontend thêm `laravel-echo`/`pusher-js`/`qrcode` (`echo.js`, `useTableStore`, `AdminKdsView.vue` Kanban 3 cột + chuông Web Audio + nút `>= 48px`, `AdminTablesView.vue` tải PNG & in hàng loạt A4, `OrderTrackingView.vue` live stepper + fallback polling 15s, banner bàn QR trong `HomeView`/`CheckoutView`, cập nhật realtime `NotificationCenter`/`OrderHistoryView`). Bằng chứng: `doc/specs/SPEC-05_realtime-websocket-kds-and-table-qr.md`, `TableAndTrackingTest`, `RealtimeBroadcastTest`, PHPUnit **153 test / 1,536 assertion pass**, Pint 25/25 pass, `docker compose build site admin-site` + bundle audit sạch (`CLEAN_PUBLIC_BUNDLE`), 11/11 container healthy & live WebSocket/API smoke test pass ngày 2026-11-27.
 
@@ -427,9 +446,7 @@ Khoảng trống test lớn nhất:
 
 ### 11.3 Ưu tiên P1 — hoàn thiện hợp đồng nghiệp vụ và độ tin cậy
 
-- [ ] **ORDER-01 — Chốt và triển khai size đồ uống**
-  - SPEC UC-05 yêu cầu chọn size nhưng schema/request/cart hiện không có `size` và giá phụ thu.
-  - Acceptance: có quyết định sản phẩm (bỏ khỏi SPEC hoặc thêm enum/schema/price rule/API/UI/tests); tất cả nguồn được đồng bộ.
+- [x] **ORDER-01 — Chốt và triển khai size đồ uống**: đã hoàn thành cùng **SPEC-06** (`DrinkSize` S/M/L, `drinks.size_options`, `order_items.size`/`size_surcharge`, `OrderPricingService`, UI chọn size tại `DrinkDetailModal`/`CheckoutView`/`AdminMenuView` và hiển thị tại `AdminKdsView`). Bằng chứng: `OrderPricingTest`, PHPUnit **165 test / 1,717 assertion pass** ngày 2026-11-28.
 - [x] **PROFILE-01 — Đồng bộ implicit profile sau đơn hàng**
   - Đã chốt đồng bộ khi đơn hàng chuyển sang trạng thái `done` (`OrderController::updateStatus()` + `DB::afterCommit`), loại đơn `cancelled` khỏi lịch sử `profile_text` và không dispatch job trùng khi nội dung không đổi.
   - Bằng chứng: `OrderController`, `UserProfileTextService`, `AdminOrderTest::test_completing_order_syncs_implicit_user_profile_without_duplicate_jobs` (2026-11-25).
@@ -467,7 +484,6 @@ Khoảng trống test lớn nhất:
 4. **Frontend UC-04 chưa có automated test:** backend có fake HTTP đầy đủ, nhưng banner mới hiện chỉ được kiểm tra bằng lint/build và cần Vitest/E2E.
 5. **Hiệu quả recommendation chưa nghiệm thu bằng dữ liệu vận hành:** log API đã có, nhưng báo cáo cần lượt gợi ý và đơn hàng thật để đối chiếu conversion.
 6. **Migration SPEC-01 chưa áp dụng lên MySQL production đang chạy:** hai migration mới (`drinks.allergens` kèm backfill và `user_preferences.avoid_allergens`) đã pass trên SQLite test; cần `docker compose up -d --build app queue webserver site` khi triển khai thực tế để chạy `php artisan migrate`.
-7. **Size bị thiếu:** UC-05 trong SPEC nhắc size nhưng DB/API/UI không có.
 9. **Schema phải tiếp tục được đồng bộ:** mọi migration/model mới cần cập nhật `doc/database/DATABASE_SCHEMA.md` và `doc/database/tables/*.md` trong cùng task.
 10. **Frontend history mất phần sau trang 1:** API paginate nhưng UI không điều hướng trang.
 11. **Frontend không có automated tests:** chỉ có lint/build lịch sử.

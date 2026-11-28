@@ -15,6 +15,8 @@
 9. [drink_similarities](#9-drink_similarities)
 10. [recommendation_events](#10-recommendation_events)
 11. [dining_tables](#11-dining_tables)
+12. [toppings](#12-toppings)
+13. [payments](#13-payments)
 
 ---
 
@@ -105,7 +107,8 @@
 | `description` | TEXT | YES | NULL | Mô tả món |
 | `ingredients` | TEXT | YES | NULL | Nguyên liệu (mô tả dạng text) |
 | `category` | VARCHAR(100) | NO | | VD: "trà sữa", "cà phê", "nước ép" |
-| `price` | DECIMAL(10,2) | NO | | Đơn giá (VNĐ) |
+| `price` | DECIMAL(10,2) | NO | | Đơn giá gốc Size S (VNĐ) |
+| `size_options` | JSON | YES | NULL | Phụ thu tuỳ biến theo size (VD: `{"S":0,"M":5000,"L":10000}`; `NULL` dùng mặc định `config/menu.php`) |
 | `calories` | INT UNSIGNED | YES | NULL | Số calo |
 | `temperature_type` | ENUM('hot','cold','both') | NO | 'both' | Loại nhiệt độ phục vụ |
 | `tags` | JSON | YES | NULL | VD: `["best_seller","ít_ngọt"]` |
@@ -155,8 +158,11 @@
 | `dining_table_id` | BIGINT UNSIGNED (FK → dining_tables.id) | YES | NULL | Bàn phục vụ (`nullOnDelete`) |
 | `table_label` | VARCHAR(100) | YES | NULL | Snapshot tên bàn lúc đặt |
 | `tracking_token` | VARCHAR(64) | YES | NULL | UNIQUE — token 32 ký tự theo dõi đơn live |
+| `idempotency_key` | VARCHAR(64) | YES | NULL | UNIQUE — khoá chống đặt trùng đơn |
 | `customer_name` | VARCHAR(100) | YES | NULL | Snapshot tên customer hoặc tên guest nhập lúc checkout |
 | `status` | ENUM('pending','confirmed','done','cancelled') | NO | 'pending' | Trạng thái đơn |
+| `payment_method` | VARCHAR(20) | NO | 'cash' | `PaymentMethod`: `cash`, `online_qr` |
+| `payment_status` | VARCHAR(30) | NO | 'unpaid' | `PaymentStatus`: `unpaid`, `pending_payment`, `paid`, `failed`, `expired`, `refunded` |
 | `total_price` | DECIMAL(10,2) | NO | | Tổng tiền = Σ(order_items.subtotal) |
 | `context_snapshot` | JSON | YES | NULL | `{hour, weather, temperature, weather_captured_at, order_type, occasion, lat, lon}` lúc đặt |
 | `created_at` | TIMESTAMP | YES | NULL | |
@@ -195,11 +201,14 @@
 | `order_id` | BIGINT UNSIGNED (FK → orders.id) | NO | | Đơn hàng chứa món này |
 | `drink_id` | BIGINT UNSIGNED (FK → drinks.id) | NO | | Món được đặt |
 | `quantity` | SMALLINT UNSIGNED | NO | 1 | Số lượng |
+| `size` | VARCHAR(5) | NO | 'M' | `DrinkSize`: `S`, `M`, `L` |
+| `size_surcharge` | DECIMAL(10,2) | NO | 0 | Phụ thu size snapshot tại thời điểm đặt |
 | `sugar_level` | ENUM('0','30','50','70','100') | NO | '100' | % đường đã chọn |
 | `ice_level` | ENUM('no_ice','less_ice','normal_ice','extra_ice') | NO | 'normal_ice' | Mức đá đã chọn |
+| `toppings_snapshot` | JSON | YES | NULL | Snapshot topping đã chọn `[{id, name, price}]` |
 | `note` | VARCHAR(255) | YES | NULL | Ghi chú thêm (VD: "ít đá hơn bình thường") |
-| `unit_price` | DECIMAL(10,2) | NO | | Đơn giá snapshot tại thời điểm đặt |
-| `subtotal` | DECIMAL(10,2) | NO | | `unit_price * quantity` |
+| `unit_price` | DECIMAL(10,2) | NO | | Đơn giá món gốc snapshot tại thời điểm đặt |
+| `subtotal` | DECIMAL(10,2) | NO | | `(unit_price + size_surcharge + Σtopping_price) * quantity` |
 | `created_at` | TIMESTAMP | YES | NULL | |
 | `updated_at` | TIMESTAMP | YES | NULL | |
 
@@ -406,3 +415,15 @@ Ràng buộc & Index:
 | `updated_at` | TIMESTAMP | YES | NULL | |
 
 Chi tiết xem tại [`tables/dining_tables.md`](tables/dining_tables.md).
+
+---
+
+## 12. `toppings`
+
+**Mục đích**: Lưu danh mục topping phụ thu kèm nhóm dị ứng `AllergenTag` (SPEC-06). Chi tiết xem tại [`tables/toppings.md`](tables/toppings.md).
+
+---
+
+## 13. `payments`
+
+**Mục đích**: Lưu giao dịch thanh toán tiền mặt và thanh toán trực tuyến qua **Cổng thanh toán SePay PG** (`sepay/sepay-pg` SDK, IPN `X-Secret-Key`, đối soát chủ động `verify-payment`) hoặc **VietQR SePay** (`Authorization: Apikey`) có hạn 15 phút (SPEC-06). Chi tiết xem tại [`tables/payments.md`](tables/payments.md).

@@ -15,12 +15,16 @@ import { drinksApi } from '@/services/api'
 import { useAuthStore } from '@/stores/auth'
 import { usePreferenceStore } from '@/stores/preference'
 import { useRecommendationStore } from '@/stores/recommendation'
+import { useToppingStore } from '@/stores/topping'
+import { getToppingAllergyConflicts } from '@/utils/allergyMatcher'
 import {
   SUGAR_OPTIONS,
   ICE_OPTIONS,
   SERVING_TEMPERATURE_OPTIONS,
+  MAX_TOPPINGS_PER_ITEM,
   getAllergenLabel,
   getCategoryEmoji,
+  getDrinkSizeOptions,
   getIceLabel,
   resolveDefaultDrinkOptions,
 } from '@/constants/drinkOptions'
@@ -49,7 +53,10 @@ const emit = defineEmits(['close', 'add'])
 const auth = useAuthStore()
 const preferenceStore = usePreferenceStore()
 const recStore = useRecommendationStore()
+const toppingStore = useToppingStore()
 
+const selectedSize = ref('S')
+const selectedToppingIds = ref([])
 const selectedSugar = ref('100')
 const selectedTemperature = ref('cold')
 const selectedIce = ref('normal_ice')
@@ -64,6 +71,32 @@ const recentlyAddedId = ref(null)
 let relatedRequestSeq = 0
 let recentAddedTimer = null
 let previousOverflow = ''
+
+const sizeOptions = computed(() => getDrinkSizeOptions(props.drink))
+
+const selectedSizeOption = computed(() =>
+  sizeOptions.value.find((opt) => opt.value === selectedSize.value) ?? sizeOptions.value[0],
+)
+
+const selectedToppings = computed(() =>
+  toppingStore.toppings.filter((topping) => selectedToppingIds.value.includes(topping.id)),
+)
+
+function toggleTopping(toppingId) {
+  if (selectedToppingIds.value.includes(toppingId)) {
+    selectedToppingIds.value = selectedToppingIds.value.filter((id) => id !== toppingId)
+    return
+  }
+  if (selectedToppingIds.value.length >= MAX_TOPPINGS_PER_ITEM) {
+    return
+  }
+  selectedToppingIds.value = [...selectedToppingIds.value, toppingId]
+}
+
+function toppingConflicts(topping) {
+  if (!auth.isAuthenticated || !preferenceStore.preference) return []
+  return getToppingAllergyConflicts(topping, preferenceStore.preference)
+}
 
 function applySmartDefaults(drink) {
   const defaults = resolveDefaultDrinkOptions(
@@ -148,7 +181,12 @@ watch(
       document.body.style.overflow = 'hidden'
       note.value = ''
       quantity.value = 1
+      const availableSizes = getDrinkSizeOptions(props.drink)
+      selectedSize.value =
+        availableSizes.find((opt) => opt.value === 'S')?.value ?? availableSizes[0]?.value ?? 'S'
+      selectedToppingIds.value = []
       applySmartDefaults(props.drink)
+      void toppingStore.load()
       if (auth.isAuthenticated && !preferenceStore.isLoaded) {
         void preferenceStore.load().then(() => {
           if (props.isOpen && props.drink?.id === drinkId) {
@@ -233,10 +271,15 @@ function decreaseQty() {
   quantity.value = Math.max(1, quantity.value - 1)
 }
 
-const totalPrice = computed(() => {
+const unitPrice = computed(() => {
   if (!props.drink) return 0
-  return Number(props.drink.price) * quantity.value
+  const base = Number(props.drink.price) || 0
+  const sizeSurcharge = Number(selectedSizeOption.value?.surcharge) || 0
+  const toppingsSum = selectedToppings.value.reduce((sum, item) => sum + (Number(item.price) || 0), 0)
+  return base + sizeSurcharge + toppingsSum
 })
+
+const totalPrice = computed(() => unitPrice.value * quantity.value)
 
 const temperatureLabel = computed(() => {
   if (!props.drink?.temperature_type) return null
@@ -257,6 +300,8 @@ function onAddToCart() {
   emit('add', {
     drink: props.drink,
     options: {
+      size: selectedSize.value,
+      toppings: selectedToppings.value,
       serving_temperature: selectedTemperature.value,
       sugar_level: selectedSugar.value,
       ice_level: selectedTemperature.value === 'hot' ? 'no_ice' : selectedIce.value,
@@ -455,6 +500,43 @@ function onAddToCart() {
                 {{ syncSummary }}
               </p>
 
+              <!-- Size Selection -->
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <label class="block text-xs font-bold uppercase tracking-wider text-foreground">
+                    Kích cỡ (Size)
+                  </label>
+                  <span class="text-[11px] text-muted-foreground font-mono tabular-nums">
+                    Giá gốc {{ Number(drink.price).toLocaleString('vi-VN') }}đ
+                  </span>
+                </div>
+                <div
+                  class="grid gap-2"
+                  :class="sizeOptions.length === 1 ? 'grid-cols-1' : sizeOptions.length === 2 ? 'grid-cols-2' : 'grid-cols-3'"
+                >
+                  <button
+                    v-for="opt in sizeOptions"
+                    :key="opt.value"
+                    type="button"
+                    class="py-2.5 px-3 text-center rounded-xl text-xs font-semibold border transition-all duration-150 cursor-pointer flex flex-col items-center gap-0.5"
+                    :class="
+                      selectedSize === opt.value
+                        ? 'bg-primary text-primary-foreground border-primary shadow-xs font-bold'
+                        : 'bg-background text-muted-foreground hover:bg-secondary hover:text-primary border-border'
+                    "
+                    @click="selectedSize = opt.value"
+                  >
+                    <span>{{ opt.label }}</span>
+                    <span
+                      class="font-mono tabular-nums text-[11px]"
+                      :class="selectedSize === opt.value ? 'text-primary-foreground/90' : 'text-muted-foreground'"
+                    >
+                      {{ opt.surcharge > 0 ? `+${opt.surcharge.toLocaleString('vi-VN')}đ` : 'Giá chuẩn' }}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
               <!-- Sugar Level -->
               <div>
                 <label class="block text-xs font-bold uppercase tracking-wider text-foreground mb-2">
@@ -537,6 +619,47 @@ function onAddToCart() {
               >
                 🔥 Đang chọn <strong>Dùng nóng</strong> — không thêm đá. Chọn &ldquo;Dùng lạnh / đá&rdquo; nếu bạn muốn tuỳ chỉnh lượng đá (kể cả Không đá).
               </p>
+
+              <!-- Toppings Selection (Max 3) -->
+              <div v-if="toppingStore.toppings.length > 0">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <label class="block text-xs font-bold uppercase tracking-wider text-foreground">
+                    Topping thêm (Tối đa {{ MAX_TOPPINGS_PER_ITEM }})
+                  </label>
+                  <span class="font-mono tabular-nums text-[11px] font-semibold text-primary">
+                    {{ selectedToppingIds.length }}/{{ MAX_TOPPINGS_PER_ITEM }}
+                  </span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    v-for="topping in toppingStore.toppings"
+                    :key="topping.id"
+                    type="button"
+                    :disabled="!selectedToppingIds.includes(topping.id) && selectedToppingIds.length >= MAX_TOPPINGS_PER_ITEM"
+                    class="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    :class="
+                      selectedToppingIds.includes(topping.id)
+                        ? 'border-primary bg-secondary text-foreground font-semibold shadow-2xs'
+                        : 'border-border bg-background text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                    "
+                    @click="toggleTopping(topping.id)"
+                  >
+                    <span class="min-w-0 flex-1">
+                      <span class="block truncate font-semibold text-foreground">{{ topping.name }}</span>
+                      <span
+                        v-if="toppingConflicts(topping).length > 0"
+                        class="inline-flex items-center gap-1 mt-0.5 text-[10px] font-semibold text-rose-700"
+                      >
+                        <ShieldAlert :size="11" />
+                        Chứa {{ toppingConflicts(topping).join(', ') }}
+                      </span>
+                    </span>
+                    <span class="font-mono tabular-nums shrink-0 font-bold text-primary">
+                      +{{ Number(topping.price).toLocaleString('vi-VN') }}đ
+                    </span>
+                  </button>
+                </div>
+              </div>
 
               <!-- Special Note -->
               <div>

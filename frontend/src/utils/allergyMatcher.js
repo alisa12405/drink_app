@@ -256,3 +256,30 @@ export function getDrinkAllergyConflicts(drink, preference) {
 
   return [...new Set(conflicts)]
 }
+
+export function getToppingAllergyConflicts(topping, preference) {
+  if (!topping || !preference) return []
+
+  const rules = extractUserAllergyRules(preference)
+  if (rules.allergens.length === 0 && rules.keywords.length === 0) return []
+
+  const conflicts = []
+  const toppingAllergens = Array.isArray(topping.allergens) ? topping.allergens : []
+
+  for (const allergen of rules.allergens) {
+    if (toppingAllergens.includes(allergen)) {
+      conflicts.push(getAllergenLabel(allergen, { short: true }))
+    }
+  }
+
+  if (rules.keywords.length > 0) {
+    const haystack = normalizeVietnamese(topping.name ?? '')
+    for (const kw of rules.keywords) {
+      if (containsAnyTerm(haystack, [kw.normalized])) {
+        conflicts.push(kw.display)
+      }
+    }
+  }
+
+  return [...new Set(conflicts)]
+}

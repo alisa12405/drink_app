@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('recommendations:compute-signals')->dailyAt('02:00');
+Schedule::command('orders:expire-unpaid')->everyFiveMinutes()->withoutOverlapping();

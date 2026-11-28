@@ -18,7 +18,12 @@ import {
 } from 'lucide-vue-next'
 import { ordersApi } from '@/services/api'
 import { echoConnectionState, getEcho } from '@/services/echo'
-import { getIceLabel } from '@/constants/drinkOptions'
+import {
+  getIceLabel,
+  getPaymentMethodLabel,
+  getPaymentStatusBadgeClass,
+  getPaymentStatusLabel,
+} from '@/constants/drinkOptions'
 import AppNavbar from '@/components/layout/AppNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
@@ -29,6 +34,7 @@ const router = useRouter()
 const order = ref(null)
 const isLoading = ref(true)
 const errorMessage = ref('')
+const paymentNotice = ref(null)
 const lastUpdatedAt = ref(null)
 
 let fallbackTimer = null
@@ -156,10 +162,64 @@ watch(
   },
 )
 
+async function applyPaymentReturnQuery(token) {
+  const paymentQuery = String(route.query.payment || '').toLowerCase()
+  if (!paymentQuery || !order.value) return
+
+  if (paymentQuery === 'cancel') {
+    paymentNotice.value = {
+      tone: 'warning',
+      text: 'Bạn đã hủy thao tác trên cổng SePay. Bạn có thể nhấn thanh toán lại bên dưới trước khi đơn hết hạn.',
+    }
+    return
+  }
+
+  if (paymentQuery === 'error') {
+    paymentNotice.value = {
+      tone: 'warning',
+      text: 'Giao dịch trên cổng SePay chưa thành công. Vui lòng thử lại hoặc kiểm tra trạng thái đơn.',
+    }
+    return
+  }
+
+  if (paymentQuery === 'success') {
+    if (order.value.payment_status === 'paid') {
+      paymentNotice.value = {
+        tone: 'success',
+        text: 'Thanh toán SePay đã được xác nhận thành công.',
+      }
+      return
+    }
+
+    try {
+      const { data } = await ordersApi.verifyPayment(token)
+      if (data?.data) {
+        order.value = data.data
+        lastUpdatedAt.value = new Date()
+      }
+      paymentNotice.value = data?.verified
+        ? {
+            tone: 'success',
+            text: data.message || 'Đã đối soát và xác nhận thanh toán SePay thành công.',
+          }
+        : {
+            tone: 'info',
+            text: data?.message || 'Đang chờ SePay gửi IPN xác nhận thanh toán…',
+          }
+    } catch {
+      paymentNotice.value = {
+        tone: 'info',
+        text: 'Đang chờ SePay xác nhận giao dịch, trang sẽ tự cập nhật ngay khi nhận IPN.',
+      }
+    }
+  }
+}
+
 onMounted(async () => {
   const token = String(route.params.token || '').trim()
   await loadOrder()
   if (order.value) {
+    await applyPaymentReturnQuery(token)
     subscribeTrackChannel(token)
     syncFallbackPolling()
   }
@@ -252,12 +312,91 @@ onBeforeUnmount(() => {
               </p>
             </div>
 
-            <div class="text-right">
+            <div class="text-right flex flex-col items-end gap-1">
               <p class="text-xs text-muted-foreground">Tổng thanh toán</p>
               <p class="font-mono tabular-nums text-xl font-bold text-primary">
                 {{ Number(order.total_price).toLocaleString('vi-VN') }}đ
               </p>
+              <div class="flex items-center gap-1.5 flex-wrap justify-end">
+                <span class="text-[11px] font-semibold text-muted-foreground">
+                  {{ getPaymentMethodLabel(order.payment_method) }}
+                </span>
+                <span
+                  class="rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                  :class="getPaymentStatusBadgeClass(order.payment_status)"
+                >
+                  {{ getPaymentStatusLabel(order.payment_status) }}
+                </span>
+              </div>
             </div>
+          </div>
+
+          <div
+            v-if="paymentNotice"
+            class="rounded-2xl border px-4 py-3 text-xs font-medium"
+            :class="
+              paymentNotice.tone === 'success'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : paymentNotice.tone === 'warning'
+                  ? 'border-amber-200 bg-amber-50 text-amber-900'
+                  : 'border-sky-200 bg-sky-50 text-sky-900'
+            "
+          >
+            {{ paymentNotice.text }}
+          </div>
+
+          <div
+            v-if="order.payment_method === 'online_qr' && order.payment_status === 'pending_payment'"
+            class="rounded-2xl border border-sky-200 bg-sky-50/80 p-4 flex flex-wrap items-center justify-between gap-4"
+          >
+            <template v-if="order.payment?.mode === 'gateway' && order.payment?.gateway_checkout">
+              <div class="min-w-0 flex-1">
+                <p class="font-heading font-bold text-sm text-sky-950">Đơn đang chờ thanh toán qua Cổng SePay</p>
+                <p class="text-xs text-sky-800 mt-0.5">
+                  Mã đơn giao dịch:
+                  <strong class="font-mono text-sky-950">{{ order.payment.transaction_code }}</strong>
+                </p>
+                <p class="text-xs text-sky-800 mt-1">
+                  Nhấn nút bên cạnh để mở trang thanh toán SePay; hệ thống sẽ tự xác nhận và chuyển đơn sang quầy pha chế ngay khi hoàn tất.
+                </p>
+              </div>
+              <form
+                method="POST"
+                :action="order.payment.gateway_checkout.action_url"
+                class="shrink-0"
+              >
+                <input
+                  v-for="(val, key) in order.payment.gateway_checkout.fields"
+                  :key="key"
+                  type="hidden"
+                  :name="key"
+                  :value="val ?? ''"
+                />
+                <BaseButton type="submit" size="sm">
+                  Thanh toán ngay qua SePay
+                </BaseButton>
+              </form>
+            </template>
+
+            <template v-else>
+              <div class="min-w-0 flex-1">
+                <p class="font-heading font-bold text-sm text-sky-950">Đơn đang chờ chuyển khoản VietQR (SePay)</p>
+                <p class="text-xs text-sky-800 mt-0.5">
+                  Nội dung chuyển khoản:
+                  <strong class="font-mono text-sky-950">{{ order.payment?.transfer_content || order.payment?.transaction_code }}</strong>
+                  <span v-if="order.payment?.account_number"> · STK <strong class="font-mono">{{ order.payment.account_number }}</strong> ({{ order.payment.bank_code }})</span>
+                </p>
+                <p class="text-xs text-sky-800 mt-1">
+                  Ngay sau khi chuyển đúng số tiền, hệ thống sẽ tự động xác nhận và chuyển đơn sang quầy pha chế.
+                </p>
+              </div>
+              <img
+                v-if="order.payment?.is_configured && order.payment?.checkout_url"
+                :src="order.payment.checkout_url"
+                alt="Mã VietQR SePay"
+                class="w-24 h-24 rounded-xl border border-sky-200 bg-white p-1 object-contain shrink-0"
+              />
+            </template>
           </div>
 
           <!-- Cancelled state -->
@@ -344,11 +483,21 @@ onBeforeUnmount(() => {
                       {{ item.drink_name }}
                     </p>
                     <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                      <span v-if="item.size" class="font-semibold text-foreground">Size {{ item.size }}</span>
                       <span>{{ item.sugar_level }}% đường</span>
                       <span class="inline-flex items-center gap-1">
                         <Flame v-if="item.serving_temperature === 'hot'" :size="12" class="text-amber-600" />
                         <Snowflake v-else :size="12" class="text-sky-600" />
                         {{ item.serving_temperature === 'hot' ? 'Dùng nóng' : getIceLabel(item.ice_level) }}
+                      </span>
+                    </div>
+                    <div v-if="item.toppings_snapshot?.length" class="mt-1 flex flex-wrap gap-1">
+                      <span
+                        v-for="topping in item.toppings_snapshot"
+                        :key="topping.id"
+                        class="rounded-full bg-amber-50 border border-amber-200/80 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                      >
+                        + {{ topping.name }}
                       </span>
                     </div>
                     <p v-if="item.note" class="mt-1 text-xs font-semibold text-foreground">

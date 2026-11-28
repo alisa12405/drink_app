@@ -44,6 +44,10 @@ export const drinksApi = {
   related: (id) => apiClient.get(`/drinks/${id}/related`),
 }
 
+export const toppingsApi = {
+  list: () => apiClient.get('/toppings'),
+}
+
 export const recommendationsApi = {
   context: (params) => apiClient.get('/recommendation-context', { params }),
   list: (params) => apiClient.get('/recommendations', { params }),
@@ -67,8 +71,10 @@ export const tablesApi = {
 }
 
 export const ordersApi = {
-  create: (payload) => apiClient.post('/orders', payload),
+  create: (payload, { idempotencyKey } = {}) =>
+    apiClient.post('/orders', payload, idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : undefined),
   track: (token) => apiClient.get(`/orders/track/${encodeURIComponent(token)}`),
+  verifyPayment: (token) => apiClient.post(`/orders/track/${encodeURIComponent(token)}/verify-payment`),
   history: (params) => apiClient.get('/orders/history', { params }),
   show: (id) => apiClient.get(`/orders/${id}`),
   cancel: (id) => apiClient.patch(`/orders/${id}/cancel`),

@@ -18,7 +18,11 @@ import {
 } from 'lucide-vue-next'
 import { adminKdsApi, adminOrdersApi } from '@/services/adminApi'
 import { echoConnectionState, getEcho, playKdsChime } from '@/services/echo'
-import { getIceLabel } from '@/constants/drinkOptions'
+import {
+  getIceLabel,
+  getPaymentStatusBadgeClass,
+  getPaymentStatusLabel,
+} from '@/constants/drinkOptions'
 import AdminNavbar from '@/components/layout/AdminNavbar.vue'
 
 const SOUND_STORAGE_KEY = 'smart_drink_kds_sound'
@@ -359,6 +363,12 @@ onBeforeUnmount(() => {
                     <ShoppingBag :size="12" />
                     {{ order.context_snapshot?.order_type === 'dine_in' ? 'Tại quán' : 'Mang đi' }}
                   </span>
+                  <span
+                    class="rounded-md px-2 py-0.5 text-[11px] font-bold"
+                    :class="getPaymentStatusBadgeClass(order.payment_status)"
+                  >
+                    {{ order.payment_method === 'online_qr' ? 'SePay VietQR' : 'Tiền mặt' }} · {{ getPaymentStatusLabel(order.payment_status) }}
+                  </span>
                 </div>
                 <p class="text-xs text-slate-600 mt-1 truncate font-medium">
                   {{ order.customer_name || order.user?.name || 'Khách tại quán' }}
@@ -383,9 +393,12 @@ onBeforeUnmount(() => {
 
             <ul class="divide-y divide-slate-100 border-t border-slate-100 pt-1">
               <li v-for="item in order.items" :key="item.id" class="py-2 first:pt-1 last:pb-0">
-                <div class="flex items-baseline gap-2">
+                <div class="flex items-baseline gap-2 flex-wrap">
                   <span class="font-mono text-sm font-extrabold text-primary">{{ item.quantity }}×</span>
                   <span class="text-sm font-bold text-slate-900">{{ item.drink_name }}</span>
+                  <span class="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                    Size {{ item.size || 'S' }}
+                  </span>
                 </div>
                 <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600 pl-6">
                   <span class="inline-flex items-center gap-1 font-medium">
@@ -395,6 +408,12 @@ onBeforeUnmount(() => {
                   </span>
                   <span>· {{ item.sugar_level }}% đường</span>
                 </div>
+                <p
+                  v-if="item.toppings_snapshot?.length"
+                  class="mt-1 pl-6 text-xs font-semibold text-amber-900"
+                >
+                  + {{ item.toppings_snapshot.map((t) => t.name).join(', ') }}
+                </p>
                 <p v-if="item.note" class="mt-1 pl-6 text-xs font-bold text-rose-700">
                   Lưu ý: {{ item.note }}
                 </p>
@@ -466,6 +485,12 @@ onBeforeUnmount(() => {
                     <ShoppingBag :size="12" />
                     {{ order.context_snapshot?.order_type === 'dine_in' ? 'Tại quán' : 'Mang đi' }}
                   </span>
+                  <span
+                    class="rounded-md px-2 py-0.5 text-[11px] font-bold"
+                    :class="getPaymentStatusBadgeClass(order.payment_status)"
+                  >
+                    {{ order.payment_method === 'online_qr' ? 'SePay VietQR' : 'Tiền mặt' }} · {{ getPaymentStatusLabel(order.payment_status) }}
+                  </span>
                 </div>
                 <p class="text-xs text-slate-600 mt-1 truncate font-medium">
                   {{ order.customer_name || order.user?.name || 'Khách tại quán' }}
@@ -487,9 +512,12 @@ onBeforeUnmount(() => {
 
             <ul class="divide-y divide-slate-100 border-t border-slate-100 pt-1">
               <li v-for="item in order.items" :key="item.id" class="py-2 first:pt-1 last:pb-0">
-                <div class="flex items-baseline gap-2">
+                <div class="flex items-baseline gap-2 flex-wrap">
                   <span class="font-mono text-sm font-extrabold text-blue-700">{{ item.quantity }}×</span>
                   <span class="text-sm font-bold text-slate-900">{{ item.drink_name }}</span>
+                  <span class="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
+                    Size {{ item.size || 'S' }}
+                  </span>
                 </div>
                 <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-slate-600 pl-6">
                   <span class="inline-flex items-center gap-1 font-medium">
@@ -499,6 +527,12 @@ onBeforeUnmount(() => {
                   </span>
                   <span>· {{ item.sugar_level }}% đường</span>
                 </div>
+                <p
+                  v-if="item.toppings_snapshot?.length"
+                  class="mt-1 pl-6 text-xs font-semibold text-amber-900"
+                >
+                  + {{ item.toppings_snapshot.map((t) => t.name).join(', ') }}
+                </p>
                 <p v-if="item.note" class="mt-1 pl-6 text-xs font-bold text-rose-700">
                   Lưu ý: {{ item.note }}
                 </p>
@@ -572,7 +606,7 @@ onBeforeUnmount(() => {
             </div>
 
             <p class="text-xs text-slate-600">
-              {{ order.items.map((item) => `${item.quantity}× ${item.drink_name}`).join(' · ') }}
+              {{ order.items.map((item) => `${item.quantity}× ${item.drink_name} (${item.size || 'S'})`).join(' · ') }}
             </p>
           </article>
         </section>

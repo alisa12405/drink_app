@@ -18,7 +18,7 @@ class OrderStatusUpdated implements ShouldBroadcastNow
         public Order $order,
         public ?string $previousStatus = null,
     ) {
-        $this->order->loadMissing('items.drink');
+        $this->order->loadMissing(['items.drink', 'latestPayment']);
     }
 
     /**

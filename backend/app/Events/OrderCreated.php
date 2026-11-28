@@ -2,6 +2,8 @@
 
 namespace App\Events;
 
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
 use Illuminate\Broadcasting\Channel;
@@ -18,7 +20,7 @@ class OrderCreated implements ShouldBroadcastNow
     public function __construct(
         public Order $order,
     ) {
-        $this->order->loadMissing('items.drink');
+        $this->order->loadMissing(['items.drink', 'latestPayment']);
     }
 
     /**
@@ -53,14 +55,26 @@ class OrderCreated implements ShouldBroadcastNow
      */
     public static function formatOrderPayload(Order $order): array
     {
-        $order->loadMissing('items.drink');
+        $order->loadMissing(['items.drink', 'latestPayment']);
         $snapshot = is_array($order->context_snapshot) ? $order->context_snapshot : [];
+        $payment = $order->latestPayment;
 
         return [
             'id' => $order->id,
             'customer_name' => $order->customer_name,
             'is_guest' => $order->user_id === null,
             'status' => $order->status->value,
+            'payment_method' => $order->payment_method?->value ?? PaymentMethod::Cash->value,
+            'payment_status' => $order->payment_status?->value ?? PaymentStatus::Unpaid->value,
+            'payment' => $payment !== null ? [
+                'id' => $payment->id,
+                'provider' => $payment->provider,
+                'transaction_code' => $payment->transaction_code,
+                'amount' => $payment->amount,
+                'status' => $payment->status->value,
+                'expires_at' => $payment->expires_at?->toIso8601String(),
+                'paid_at' => $payment->paid_at?->toIso8601String(),
+            ] : null,
             'total_price' => $order->total_price,
             'dining_table_id' => $order->dining_table_id,
             'table_label' => $order->table_label,
@@ -76,9 +90,12 @@ class OrderCreated implements ShouldBroadcastNow
                 'drink_name' => $item->drink?->name,
                 'drink_category' => $item->drink?->category,
                 'quantity' => $item->quantity,
+                'size' => $item->size?->value ?? 'M',
+                'size_surcharge' => $item->size_surcharge ?? '0.00',
                 'serving_temperature' => $item->serving_temperature,
                 'sugar_level' => $item->sugar_level->value,
                 'ice_level' => $item->ice_level->value,
+                'toppings_snapshot' => $item->toppings_snapshot ?? [],
                 'note' => $item->note,
                 'unit_price' => $item->unit_price,
                 'subtotal' => $item->subtotal,

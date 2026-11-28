@@ -23,6 +23,8 @@ class DrinkResource extends JsonResource
             'ingredients' => $this->ingredients,
             'category' => $this->category,
             'price' => $this->price,
+            'size_options' => $this->effectiveSizeOptions(),
+            'custom_size_options' => $this->size_options,
             'calories' => $this->calories,
             'temperature_type' => $this->temperature_type->value,
             'tags' => $this->tags,
