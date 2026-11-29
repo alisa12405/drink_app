@@ -1,6 +1,6 @@
 # SPEC-07: Dashboard Phân tích Trực quan (BI Charts) & Trình soi Hộp đen AI (AI Pipeline Inspector)
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE — Đã hoàn thành trên Cổng Quản trị Local (Chart.js + vue-chartjs, 3 Tab BI & AI Inspector, ẩn email abc***@domain)`  
 > **Mức ưu tiên:** `P1 — Rất nên làm (Điểm nhấn Explainable AI & Quản trị)`  
 > **Phụ thuộc:** [SPEC-01](SPEC-01_allergy-hard-filter-and-feedback-loop.md), [SPEC-02](SPEC-02_hybrid-multi-signal-and-cold-start.md), [SPEC-03](SPEC-03_offline-evaluation-and-ab-testing.md)  
 > **Giá trị khi bảo vệ đồ án:** Biến trang báo cáo từ bảng số đơn giản thành một **Analytics Dashboard** trực quan có biểu đồ tương quan thời tiết–doanh thu, đồng thời cung cấp công cụ **AI Pipeline Inspector** giúp hội đồng nhìn tận mắt từng bước tính toán của thuật toán gợi ý thay vì xem AI như một "hộp đen".
@@ -86,17 +86,22 @@ Toàn bộ route nằm dưới prefix `/api/admin/reports` với Form Request va
 
 ## 6. Kế hoạch Kiểm thử & Acceptance Criteria
 
-- **Feature Tests (`ReportTest.php`):**
-  - Test validation 422 khi `from > to`, `limit <= 0`, `window_hours <= 0`, định dạng ngày sai.
-  - Test `overview`, `peak-hours`, `weather-correlation` tính đúng tổng trên đơn `done`, bỏ qua đơn `cancelled`/`pending`.
-  - Test `recommendation-logs` & detail endpoint trả đúng dữ liệu phễu, map được cả món đã soft-delete, và chặn role `customer` (403).
-  - Test `export` trả `Content-Type: text/csv; charset=UTF-8` có BOM.
-- **Acceptance Criteria:**
-  - `npm run lint && npm run build` pass, kích thước bundle hợp lý (lazy-load module biểu đồ cho route `/admin/reports` để không làm chậm trang chủ `HomeView`).
+- **Feature Tests (`ReportTest.php` & `SurfaceIsolationTest.php`):**
+  - Validation `422` khi `from > to`, `limit <= 0`, `window_hours <= 0`, `from` sai định dạng ngày, `source` không hợp lệ.
+  - Chặn `guest` (`401`), `customer` (`403`) và trả `404` trên `APP_SURFACE=public` cho tất cả 6 endpoint mới.
+  - `overview` & `peak-hours`: tính đúng KPI, so sánh kỳ trước (PoP), chuỗi thời gian, 24 giờ và 4 ca trên đơn `done`.
+  - `weather-correlation`: phân nhóm chính xác 4 dải nhiệt độ (`<=20`, `21-27`, `>=28`, `unknown`), bao gồm món đã soft-delete.
+  - `recommendation-effectiveness`: xác nhận bỏ N+1 (`<= 4` SQL queries cho cả tập log), giữ nguyên kết quả và contract cũ.
+  - `recommendation-logs` & `recommendation-logs/{log}`: lọc chuẩn (`strategy`, `source`, `converted`, `user_id`), che email đúng quy tắc `abc***@domain`, map món đã soft-delete, trả phễu pre-filter và `rank_delta` chính xác.
+  - `export`: trả `Content-Type: text/csv; charset=UTF-8` có UTF-8 BOM `\xEF\xBB\xBF` và dữ liệu tiếng Việt sạch công thức CSV injection.
+- **Kết quả xác minh thực tế:**
+  - Full PHPUnit trên Docker image sạch: **170 tests / 1,801 assertions pass** (`00:02.560`); Laravel Pint `--test` 7/7 file pass.
+  - Frontend `oxlint` (0 warnings/errors trên 58 files) + `eslint` + `vite build` pass; `AdminReportsView` tách chunk riêng lazy-loaded trên `admin-site` và `CLEAN_PUBLIC_BUNDLE` sạch 100% trên `site`.
+  - Live smoke checks pass: `https://drinks.hmmh.click/api/admin/reports/overview` & `/recommendation-logs` → `404`; `http://127.0.0.1:8088/admin/reports` & `/admin/ai-inspector` → `200`; `/api/admin/reports/overview` chưa auth → `401`.
 
 ---
 
-## 7. Câu hỏi mở cần chốt trước khi lập trình
+## 7. Quyết định đã chốt
 
-1. **Thư viện biểu đồ:** Chọn **Chart.js (`vue-chartjs`)** (nhẹ ~60KB, đơn giản, đủ line/bar/doughnut) hay **Apache ECharts (`vue-echarts`)** (đẹp hơn, hỗ trợ sẵn Funnel Chart & Heatmap cho AI Inspector)? *(Khuyến nghị: **Chart.js** cho các biểu đồ cơ bản + CSS/SVG tự vẽ thanh phễu & score breakdown trong AI Inspector để bundle nhẹ nhất).*
-2. **Ẩn danh dữ liệu trong AI Inspector:** Có cần nút *"Ẩn email khách"* khi chiếu màn hình lớn lúc demo trước hội đồng không?
+1. **Thư viện biểu đồ:** Chọn **Chart.js (`chart.js` + `vue-chartjs`)** lazy-load riêng trong chunk `AdminReportsView` của Cổng Quản trị Local, kết hợp **CSS/SVG tự vẽ** cho phễu Pre-filter, phễu chuyển đổi và thanh phân rã `score_breakdown`.
+2. **Ẩn danh dữ liệu trong AI Inspector:** Bổ sung nút gạt **"Ẩn email khách"** (mặc định **Bật**), che theo định dạng `abc***@domain` (giữ 3 ký tự đầu phần trước `@`, thay phần còn lại bằng `***`).

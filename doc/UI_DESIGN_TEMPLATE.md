@@ -60,7 +60,7 @@ Bộ file thiết kế được khởi tạo qua skill `ui-ux-pro-max` và hiệ
 | `/login` | `AdminLoginView.vue` | `AppLogo`, `BaseCard`, `FormField`, `BaseButton` | [`pages/auth.md`](../design-system/smart-drink/pages/auth.md) |
 | `/admin/orders` | `AdminOrdersView.vue` | `AdminNavbar`, `NotificationCenter`, `BaseCard`, `DrinkThumbnail`, `BaseButton` | [`pages/admin-portal.md`](../design-system/smart-drink/pages/admin-portal.md) |
 | `/admin/menu` | `AdminMenuView.vue` | `AdminNavbar`, `BaseCard`, `SectionHeader`, `FormField`, `RadioCard`, `DrinkThumbnail`, `BaseButton` | [`pages/admin-portal.md`](../design-system/smart-drink/pages/admin-portal.md) |
-| `/admin/reports` | `AdminReportsView.vue` | `AdminNavbar`, `BaseCard`, `SectionHeader`, `FormField`, `BaseButton` | [`pages/admin-portal.md`](../design-system/smart-drink/pages/admin-portal.md) |
+| `/admin/reports`, `/admin/ai-inspector` | `AdminReportsView.vue` | `AdminNavbar`, `BaseCard`, `FormField`, `BaseButton`, `RevenueTrendChart`, `PeakHoursChart`, `WeatherCorrelationChart`, `AbStrategyCharts`, `AiPipelineInspectorTab`, `AiPipelineInspectorModal` | [`pages/admin-portal.md`](../design-system/smart-drink/pages/admin-portal.md) |
 | `/admin/users` | `AdminUsersView.vue` | `AdminNavbar`, `BaseCard`, `SectionHeader`, `FormField`, `BaseButton` | [`pages/admin-portal.md`](../design-system/smart-drink/pages/admin-portal.md) |
 | `/admin/kds`, `/admin/tables` *(SPEC-05 dự kiến)* | `AdminKdsView.vue`, `AdminTablesView.vue` | `AdminNavbar`, thẻ KDS độ trễ màu, thẻ QR bàn | [`pages/admin-portal.md`](../design-system/smart-drink/pages/admin-portal.md) |
 

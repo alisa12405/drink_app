@@ -51,8 +51,16 @@ export const adminUsersApi = {
 }
 
 export const adminReportsApi = {
+  overview: (params) => apiClient.get('/admin/reports/overview', { params }),
+  peakHours: (params) => apiClient.get('/admin/reports/peak-hours', { params }),
+  weatherCorrelation: (params) => apiClient.get('/admin/reports/weather-correlation', { params }),
   bestSellingDrinks: (params) => apiClient.get('/admin/reports/best-selling-drinks', { params }),
   recommendationEffectiveness: (params) =>
     apiClient.get('/admin/reports/recommendation-effectiveness', { params }),
   abComparison: (params) => apiClient.get('/admin/reports/ab-comparison', { params }),
+  recommendationLogs: (params) => apiClient.get('/admin/reports/recommendation-logs', { params }),
+  recommendationLogDetail: (logId, params) =>
+    apiClient.get(`/admin/reports/recommendation-logs/${logId}`, { params }),
+  exportCsv: (params) =>
+    apiClient.get('/admin/reports/export', { params, responseType: 'blob' }),
 }

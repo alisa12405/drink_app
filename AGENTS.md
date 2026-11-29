@@ -259,8 +259,15 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | GET | `/api/admin/kds/orders` | hàng đợi Barista KDS (`cash` hoặc `online_qr` đã `paid`, `done` 30 phút gần nhất) |
 | GET/POST/PUT/DELETE | `/api/admin/toppings` | CRUD topping phụ thu |
 | GET/POST/PUT/DELETE | `/api/admin/tables` | CRUD bàn & sinh/in mã QR |
+| GET | `/api/admin/reports/overview` | KPI PoP + chuỗi doanh thu/số đơn (`day`/`week`/`month`) |
+| GET | `/api/admin/reports/peak-hours` | phân bổ 24 khung giờ & 4 ca phục vụ |
+| GET | `/api/admin/reports/weather-correlation` | tương quan nhiệt độ đặt đơn với nhóm nóng/lạnh & danh mục |
 | GET | `/api/admin/reports/best-selling-drinks` | optional from/to/limit; mỗi món có `average_rating` theo thời điểm tạo đánh giá trong khoảng lọc |
-| GET | `/api/admin/reports/recommendation-effectiveness` | optional from/to/window_hours/limit |
+| GET | `/api/admin/reports/recommendation-effectiveness` | optional from/to/window_hours/limit (2 queries, không N+1) |
+| GET | `/api/admin/reports/ab-comparison` | so sánh A/B theo chiến lược/biến thể |
+| GET | `/api/admin/reports/recommendation-logs` | danh sách phân trang `recommendation_logs` có filter & `masked_email` |
+| GET | `/api/admin/reports/recommendation-logs/{log}` | AI Pipeline Inspector 4 giai đoạn + `rank_delta` + phễu pre-filter |
+| GET | `/api/admin/reports/export` | tải CSV UTF-8 BOM cho Excel |
 | GET | `/api/admin/users` | optional search/role/status; phân trang 15 |
 | PUT | `/api/admin/users/{user}` | sửa name/email/role/is_active; không xóa cứng, không tự khóa admin cuối |
 
@@ -279,7 +286,7 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | `/admin/kds` | `AdminKdsView` (Kanban pha chế live + chuông) | `admin` (`127.0.0.1:8088`) · admin |
 | `/admin/tables` | `AdminTablesView` (CRUD bàn + in mã QR) | `admin` (`127.0.0.1:8088`) · admin |
 | `/admin/menu` | menu CRUD | `admin` (`127.0.0.1:8088`) · admin |
-| `/admin/reports` | reports | `admin` (`127.0.0.1:8088`) · admin |
+| `/admin/reports`, `/admin/ai-inspector` | reports BI & AI Inspector (lazy-loaded) | `admin` (`127.0.0.1:8088`) · admin |
 | `/admin/users` | `AdminUsersView` | `admin` (`127.0.0.1:8088`) · admin |
 
 UI dùng `<script setup>`, Composition API, Tailwind utility và token ở `frontend/src/assets/theme.css`. Dùng lại `AppNavbar`, `BaseButton`, `BaseCard`, `FormField`, `RadioCard`, `SectionHeader`, `ProgressSteps` trước khi tạo component mới. Màu thương hiệu chính là caramel `#b45309`; font body Inter, heading Poppins.
@@ -335,9 +342,11 @@ Biến môi trường OpenAI/Weather đã được khai báo trong root/backend 
 - 2026-11-27: hoàn thành SPEC-05 (Laravel Reverb WebSocket server container `reverb`, `/app` proxy tại Nginx, `OrderCreated` / `OrderStatusUpdated`, `dining_tables` + `DiningTableSeeder` 10 bàn `B01`–`B10`, Barista KDS `/admin/kds`, Quản lý bàn & In QR `/admin/tables`, quét QR `?table=B01` & `/track/:token` cho Guest/Customer, Echo + fallback polling 15s). Full PHPUnit trên image PHP 8.3 **153 test / 1,536 assertion pass**; Laravel Pint 25/25 + `RealtimeBroadcastTest` pass; `docker compose build site admin-site` (Oxlint + ESLint + Vite build) + audit bundle sạch (`CLEAN_PUBLIC_BUNDLE`); stack 11 container up/healthy, MySQL đã chạy migration + `DiningTableSeeder`, live smoke & WebSocket upgrade `/app` pass trên cả 2 surface.
 - 2026-11-28: hoàn thành SPEC-06 (Size `S` +0đ / `M` +5.000đ / `L` +10.000đ mặc định & cấu hình `size_options` từng món, `toppings` CRUD + `ToppingSeeder` 8 topping đồng bộ `AllergenTag`, `OrderPricingService` tính giá 100% ở backend + snapshot, chống đặt trùng `Idempotency-Key`, thanh toán **SePay VietQR** (`qr.sepay.vn`) + Webhook `Authorization: Apikey` + nút giả lập Admin Sandbox + xác nhận thu tiền mặt + `orders:expire-unpaid` chạy mỗi 5 phút qua container `scheduler`). Full PHPUnit trên image sạch `drink-app-app:latest` **163 test / 1,665 assertion pass**; Laravel Pint 43/43 file PHP thay đổi pass; `docker compose build site admin-site` + audit bundle sạch (`CLEAN_PUBLIC_BUNDLE`); stack 12 container hoạt động healthy, MySQL đã chạy migration + `ToppingSeeder --force` (8 topping).
 
+- 2026-11-29: hoàn thành SPEC-07 (BI Dashboard với `chart.js` + `vue-chartjs` lazy-loaded trên Cổng Quản trị Local + AI Pipeline Inspector 4 giai đoạn + ẩn email `abc***@domain` + tối ưu bỏ N+1 trong `recommendationEffectiveness` + xuất CSV UTF-8 BOM). Full PHPUnit trên image sạch `drink-app-app:latest` **170 test / 1,801 assertion pass**; Laravel Pint `--test` 7/7 file pass; `docker compose build site admin-site` (`oxlint` 0 warnings/errors trên 58 file + `eslint` + `vite build`) pass; `CLEAN_PUBLIC_BUNDLE` sạch 100% trên `site` & `AdminReportsView` tách chunk riêng trên `admin-site`; 12/12 container hoạt động và live HTTP smoke test pass trên cả 2 surface.
+
 ## 10. Test map hiện có
 
-Backend hiện có **163 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, OrderPricing, OrderIdempotency, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation, TableAndTracking, RealtimeBroadcast, ToppingManagement, PaymentWebhook, ExpireUnpaidOrders và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
+Backend hiện có **170 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, OrderPricing, OrderIdempotency, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation, TableAndTracking, RealtimeBroadcast, ToppingManagement, PaymentWebhook, ExpireUnpaidOrders và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
 
 | Test file | Bao phủ |
 |---|---|
@@ -348,7 +357,7 @@ Backend hiện có **163 test methods** chạy pass (bao gồm feature tests cho
 | `OrderTest.php` | customer/guest create, optional token, snapshot/defaults/order type/history/ownership/cancel |
 | `AdminOrderTest.php` | admin auth/filter/detail/status transitions và hiển thị đơn guest |
 | `RatingTest.php` | eligibility, ownership, 1–5, khóa sau lần gửi đầu, profile job |
-| `ReportTest.php` | best seller/date filter/recommendation conversion |
+| `ReportTest.php` | best seller/overview PoP/peak hours/weather correlation/recommendation conversion (không N+1)/AI Inspector 4 giai đoạn + `masked_email`/CSV BOM export/422 validation |
 | `RecommendationTest.php` | public context, auth top 5, rate-limit theo user, validation, schema/reason/log, unavailable/empty fallback, top-10 và structured rerank |
 | `NotificationTest.php` | thông báo admin/customer/guest, ownership/read và cập nhật trạng thái đơn |
 | `AdminUserTest.php` | phân quyền, tìm/lọc, chỉnh sửa, vô hiệu hóa/thu hồi token, chặn phiên inactive, tự khóa và email trùng |
@@ -372,6 +381,8 @@ Khoảng trống test lớn nhất:
 ## 11. Task tracker
 
 ### 11.1 Đã hoàn thành trong code
+
+- [x] **SPEC-07 — Dashboard Phân tích Trực quan (BI Charts) & Trình soi Hộp đen AI (AI Pipeline Inspector)**: tách `BusinessReportService` & `AiAnalyticsReportService` (loại bỏ N+1 trong `recommendationEffectiveness` còn 2 query, chuẩn hóa `ReportFilterRequest` & `RecommendationLogsFilterRequest`), thêm 6 endpoint `/api/admin/reports/{overview,peak-hours,weather-correlation,recommendation-logs,recommendation-logs/{log},export}` (tương thích cả MySQL 8 & SQLite test, xuất CSV UTF-8 BOM, ẩn email `abc***@domain`); frontend cài `chart.js` + `vue-chartjs` (tree-shaken, lazy-loaded riêng trong `AdminReportsView` trên `APP_SURFACE=admin`, hỗ trợ alias `/admin/ai-inspector`), nâng cấp `AdminReportsView.vue` thành 3 tab (*Doanh thu & Kinh doanh* với 4 KPI PoP + Combo Line/Bar + Peak Hours 24h/4 ca + Weather Correlation Stacked Bar + Best Sellers không emoji; *Hiệu quả AI & A/B* với Horizontal Funnel + Grouped Bar + Position Bar; *AI Pipeline Inspector* với bộ lọc, nút gạt *"Ẩn email khách"* mặc định Bật và Modal soi 4 giai đoạn Pipeline kèm `score_breakdown` & LLM Re-rank Diff). Bằng chứng: `doc/specs/SPEC-07_bi-dashboard-and-ai-pipeline-inspector.md`, `ReportTest`, `SurfaceIsolationTest`, PHPUnit **170 test / 1,801 assertion pass**, Pint 7/7 pass, `docker compose build site admin-site` + `CLEAN_PUBLIC_BUNDLE` pass, live HTTP smoke check pass ngày 2026-11-29.
 
 - [x] **SPEC-06 — Size (S/M/L), Topping Phụ thu & Thanh toán Online SePay (`sepay/sepay-pg` Payment Gateway + VietQR Fallback)**: chuẩn hóa enum `DrinkSize` (`S` +0đ mặc định / `M` +5.000đ / `L` +10.000đ qua `config/menu.php` + tuỳ biến `drinks.size_options` + command `menu:scale-prices`), `PaymentMethod`, `PaymentStatus`; tạo bảng `toppings` (`ToppingSeeder` 8 topping kèm `AllergenTag`), `payments`, mở rộng `orders` (`payment_method`, `payment_status`, `idempotency_key`) & `order_items` (`size`, `size_surcharge`, `toppings_snapshot`); `OrderPricingService` tính giá 100% ở server; `OrderController` hỗ trợ `Idempotency-Key` + `Cache::lock` + lọc KDS chỉ hiện đơn tiền mặt hoặc online đã `paid`; `SepayService` hỗ trợ 2 chế độ (`gateway` dùng SDK chính thức `sepay/sepay-pg` ký HMAC-SHA256 + IPN `X-Secret-Key` + đối soát `POST /api/orders/track/{trackingToken}/verify-payment`, hoặc `vietqr` sinh ảnh `https://qr.sepay.vn/img` + Bank Webhook `Authorization: Apikey` + `transferType === 'in'`) cùng `lockForUpdate()`, nút Admin `Đã thu tiền` & `Giả lập thanh toán SePay` (trên `APP_SURFACE=admin` + `PAYMENT_SANDBOX_SIMULATE=true`), và `orders:expire-unpaid` chạy mỗi 5 phút trong container `scheduler` (12 container stack); frontend cập nhật `DrinkDetailModal` (size + tối đa 3 topping + cảnh báo dị ứng), `CartDrawer`, `CheckoutView` (nút POST đã ký qua Cổng SePay hoặc ảnh VietQR + sao chép STK/nội dung CK + đếm ngược 15:00 + Echo live), `OrderTrackingView` (tự động xử lý `?payment=success|error|cancel` và `verify-payment`), `AdminMenuView` (tab Topping + Size món), `AdminOrdersView` & `AdminKdsView`. Bằng chứng: `doc/specs/SPEC-06_size-topping-and-online-payment.md`, 5 feature test mới (`ToppingManagementTest`, `OrderPricingTest`, `OrderIdempotencyTest`, `PaymentWebhookTest`, `ExpireUnpaidOrdersTest`), PHPUnit **165 test / 1,717 assertion pass**, Pint pass, `docker compose build site admin-site` + bundle audit sạch (`CLEAN_PUBLIC_BUNDLE`), 12/12 container hoạt động, live API smoke test pass và đã xác minh chuyển khoản thật thành công qua SePay Live ngày 2026-11-28.
 
@@ -461,7 +472,7 @@ Khoảng trống test lớn nhất:
 - [ ] **TEST-02 — Thêm frontend tests**
   - Acceptance: setup Vitest + Vue Test Utils cho store/view quan trọng; E2E tối thiểu login → menu → checkout → history và admin flow, hoặc ghi rõ phạm vi test được chốt.
 - [ ] **API-01 — Chuẩn hóa validation query admin reports/orders**
-  - Acceptance: validate status/date range/positive limit/window; không truyền limit âm hoặc date lỗi xuống query builder; tests 422.
+  - Acceptance: validate status/date range/positive limit/window; không truyền limit âm hoặc date lỗi xuống query builder; tests 422. *(Phần reports đã hoàn tất cùng SPEC-07 qua `ReportFilterRequest` & `RecommendationLogsFilterRequest`; còn `admin/orders`).*
 - [ ] **PAGINATION-01 — Hỗ trợ đầy đủ lịch sử đơn ở frontend**
   - API history phân trang 10 nhưng UI hiện không có chuyển trang/infinite load.
   - Acceptance: pagination UX + giữ rating map đúng giữa các trang + tests.

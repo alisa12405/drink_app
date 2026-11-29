@@ -42,7 +42,13 @@ class SurfaceIsolationTest extends TestCase
         $this->withToken($publicToken)->getJson('/api/admin/toppings')->assertNotFound();
         $this->withToken($publicToken)->patchJson('/api/admin/orders/1/payment')->assertNotFound();
         $this->withToken($publicToken)->postJson('/api/admin/payments/1/simulate-paid')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/reports/overview')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/reports/peak-hours')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/reports/weather-correlation')->assertNotFound();
         $this->withToken($publicToken)->getJson('/api/admin/reports/best-selling-drinks')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/reports/recommendation-logs')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/reports/recommendation-logs/1')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/reports/export')->assertNotFound();
     }
 
     public function test_public_surface_allows_admin_ai_demo_mode_but_strips_order_and_notification_privileges(): void

@@ -112,8 +112,14 @@ if ($surface->allowsAdmin()) {
             Route::put('tables/{table}', [DiningTableController::class, 'update']);
             Route::delete('tables/{table}', [DiningTableController::class, 'destroy']);
 
+            Route::get('reports/overview', [ReportController::class, 'overview']);
+            Route::get('reports/peak-hours', [ReportController::class, 'peakHours']);
+            Route::get('reports/weather-correlation', [ReportController::class, 'weatherCorrelation']);
             Route::get('reports/best-selling-drinks', [ReportController::class, 'bestSellingDrinks']);
             Route::get('reports/recommendation-effectiveness', [ReportController::class, 'recommendationEffectiveness']);
             Route::get('reports/ab-comparison', [ReportController::class, 'abComparison']);
+            Route::get('reports/recommendation-logs', [ReportController::class, 'recommendationLogs']);
+            Route::get('reports/recommendation-logs/{log}', [ReportController::class, 'showRecommendationLog']);
+            Route::get('reports/export', [ReportController::class, 'export']);
         });
 }

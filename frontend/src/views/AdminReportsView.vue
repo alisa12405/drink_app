@@ -1,13 +1,38 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
-import { Banknote, BarChart3, CheckCircle2, FlaskConical, Sparkles, Target, TrendingUp } from 'lucide-vue-next'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import {
+  ArrowDownRight,
+  ArrowUpRight,
+  Banknote,
+  BarChart3,
+  CheckCircle2,
+  Coffee,
+  Download,
+  FlaskConical,
+  Microscope,
+  Receipt,
+  RefreshCw,
+  ShoppingBag,
+  Sparkles,
+  Star,
+  Target,
+  TrendingUp,
+  Trophy,
+  XCircle,
+} from 'lucide-vue-next'
 import { adminReportsApi } from '@/services/adminApi'
-import { getCategoryEmoji } from '@/constants/drinkOptions'
 import AdminNavbar from '@/components/layout/AdminNavbar.vue'
 import BaseCard from '@/components/ui/BaseCard.vue'
-import SectionHeader from '@/components/ui/SectionHeader.vue'
 import FormField from '@/components/ui/FormField.vue'
 import BaseButton from '@/components/ui/BaseButton.vue'
+import RevenueTrendChart from '@/components/reports/RevenueTrendChart.vue'
+import PeakHoursChart from '@/components/reports/PeakHoursChart.vue'
+import WeatherCorrelationChart from '@/components/reports/WeatherCorrelationChart.vue'
+import AbStrategyCharts from '@/components/reports/AbStrategyCharts.vue'
+import AiPipelineInspectorTab from '@/components/reports/AiPipelineInspectorTab.vue'
+import AiPipelineInspectorModal from '@/components/reports/AiPipelineInspectorModal.vue'
+import { formatVnd, strategyTitle, variantTitle } from '@/components/reports/chartSetup'
 
 function toLocalDateString(date) {
   const year = date.getFullYear()
@@ -16,16 +41,62 @@ function toLocalDateString(date) {
   return `${year}-${month}-${day}`
 }
 
+const route = useRoute()
+const router = useRouter()
+
+const VALID_TABS = ['business', 'ai-ab', 'inspector']
+const activeTab = ref(VALID_TABS.includes(String(route.query.tab)) ? String(route.query.tab) : 'business')
+
 const today = new Date()
 const firstDayOfRange = new Date(today.getFullYear(), today.getMonth() - (today.getDate() === 1 ? 1 : 0), 1)
 const fromDate = ref(toLocalDateString(firstDayOfRange))
 const toDate = ref(toLocalDateString(today))
+const dateValidationError = ref('')
+
+// Tab 1: Business BI state
+const granularity = ref('auto')
+const overviewLoading = ref(true)
+const overviewError = ref('')
+const overviewData = reactive({
+  kpis: {
+    total_revenue: 0,
+    completed_orders: 0,
+    aov: 0,
+    total_orders: 0,
+    cancelled_orders: 0,
+    cancellation_rate: 0,
+  },
+  previous_period: null,
+  changes: {
+    revenue_pct: null,
+    completed_orders_pct: null,
+    aov_pct: null,
+    cancellation_rate_delta: null,
+  },
+  series: [],
+})
+const resolvedGranularity = ref('day')
+
+const peakHoursLoading = ref(true)
+const peakHoursData = reactive({
+  hours: [],
+  shifts: [],
+  peak_hour: null,
+})
+
+const weatherLoading = ref(true)
+const weatherData = reactive({
+  bands: [],
+  categories: [],
+})
 
 const bestSellers = ref([])
-const totalRevenue = ref(null)
 const bestSellersLoading = ref(true)
 const bestSellersError = ref('')
+const exportingCsv = ref(false)
+const exportError = ref('')
 
+// Tab 2: AI Effectiveness & A/B state
 const effectiveness = reactive({
   total_recommendations: 0,
   converted_recommendations: 0,
@@ -44,31 +115,14 @@ const abMeta = ref(null)
 const abLoading = ref(true)
 const abError = ref('')
 
-const RANK_MEDALS = ['🥇', '🥈', '🥉']
-
-const STRATEGY_LABELS = {
-  ai_barista_rag: 'AI Barista RAG (Ngôn ngữ tự nhiên)',
-  ai_barista_fallback: 'AI Barista (Dự phòng)',
-  ai_barista_no_match: 'AI Barista (Không khớp điều kiện)',
-  ai_barista_out_of_scope: 'AI Barista (Ngoài phạm vi)',
-  hybrid_llm: 'M5: Hybrid + LLM Re-rank',
-  hybrid: 'M4: Hybrid Multi-Signal',
-  semantic_only: 'M3: Semantic Embedding',
-  semantic_fallback: 'M4: Hybrid (Semantic fallback)',
-  rule_based: 'M2: Rule-based ngữ cảnh',
-  profile_rule_fallback: 'M2/M4: Fallback hồ sơ',
-  popular: 'M1: Phổ biến toàn quán',
-  popular_fallback: 'M1/M4: Fallback phổ biến',
-  unknown: 'Dữ liệu cũ (chưa gắn nhãn)',
-}
-
-const VARIANT_LABELS = {
-  treatment_hybrid_llm: 'Nhóm Hybrid + LLM',
-  treatment_hybrid: 'Nhóm Hybrid',
-  control_rule: 'Nhóm đối chứng (Rule)',
-  admin_override: 'Admin Demo',
-  default: 'Mặc định',
-}
+// Tab 3: AI Pipeline Inspector state
+const inspectorTabRef = ref(null)
+const maskEmailEnabled = ref(true)
+const inspectorModalOpen = ref(false)
+const inspectorLoading = ref(false)
+const inspectorError = ref('')
+const inspectorDetail = ref(null)
+let modalOpenerEl = null
 
 function dateParams() {
   const params = {}
@@ -77,15 +131,87 @@ function dateParams() {
   return params
 }
 
+function validateDateRange() {
+  if (fromDate.value && toDate.value && fromDate.value > toDate.value) {
+    dateValidationError.value = 'Ngày bắt đầu phải nhỏ hơn hoặc bằng ngày kết thúc.'
+    return false
+  }
+  dateValidationError.value = ''
+  return true
+}
+
+function applyPresetDays(days) {
+  const end = new Date()
+  const start = new Date()
+  if (days === 'month') {
+    start.setDate(1)
+  } else {
+    start.setDate(end.getDate() - (days - 1))
+  }
+  fromDate.value = toLocalDateString(start)
+  toDate.value = toLocalDateString(end)
+  dateValidationError.value = ''
+  loadAll()
+}
+
+async function loadOverview() {
+  overviewLoading.value = true
+  overviewError.value = ''
+  try {
+    const { data } = await adminReportsApi.overview({
+      ...dateParams(),
+      granularity: granularity.value,
+    })
+    Object.assign(overviewData.kpis, data.data?.kpis ?? {})
+    overviewData.previous_period = data.data?.previous_period ?? null
+    Object.assign(overviewData.changes, data.data?.changes ?? {})
+    overviewData.series = data.data?.series ?? []
+    resolvedGranularity.value = data.meta?.granularity ?? 'day'
+  } catch {
+    overviewError.value = 'Không tải được số liệu tổng quan KPI và xu hướng doanh thu.'
+  } finally {
+    overviewLoading.value = false
+  }
+}
+
+async function loadPeakHours() {
+  peakHoursLoading.value = true
+  try {
+    const { data } = await adminReportsApi.peakHours(dateParams())
+    peakHoursData.hours = data.data?.hours ?? []
+    peakHoursData.shifts = data.data?.shifts ?? []
+    peakHoursData.peak_hour = data.data?.peak_hour ?? null
+  } catch {
+    peakHoursData.hours = []
+    peakHoursData.shifts = []
+    peakHoursData.peak_hour = null
+  } finally {
+    peakHoursLoading.value = false
+  }
+}
+
+async function loadWeatherCorrelation() {
+  weatherLoading.value = true
+  try {
+    const { data } = await adminReportsApi.weatherCorrelation(dateParams())
+    weatherData.bands = data.data?.bands ?? []
+    weatherData.categories = data.data?.categories ?? []
+  } catch {
+    weatherData.bands = []
+    weatherData.categories = []
+  } finally {
+    weatherLoading.value = false
+  }
+}
+
 async function loadBestSellers() {
   bestSellersLoading.value = true
   bestSellersError.value = ''
   try {
     const { data } = await adminReportsApi.bestSellingDrinks(dateParams())
     bestSellers.value = data.data ?? []
-    totalRevenue.value = Number(data.meta?.total_revenue ?? 0)
   } catch {
-    bestSellersError.value = 'Không tải được báo cáo doanh thu và món bán chạy.'
+    bestSellersError.value = 'Không tải được bảng món bán chạy.'
   } finally {
     bestSellersLoading.value = false
   }
@@ -95,8 +221,11 @@ async function loadEffectiveness() {
   effectivenessLoading.value = true
   effectivenessError.value = ''
   try {
-    const { data } = await adminReportsApi.recommendationEffectiveness(dateParams())
-    Object.assign(effectiveness, data.data)
+    const { data } = await adminReportsApi.recommendationEffectiveness({
+      ...dateParams(),
+      window_hours: windowHours.value,
+    })
+    Object.assign(effectiveness, data.data ?? {})
   } catch {
     effectivenessError.value = 'Không tải được báo cáo hiệu quả gợi ý.'
   } finally {
@@ -122,34 +251,152 @@ async function loadAbComparison() {
   }
 }
 
-function loadAll() {
-  loadBestSellers()
+async function handleExportCsv() {
+  if (!validateDateRange()) return
+  exportingCsv.value = true
+  exportError.value = ''
+  try {
+    const response = await adminReportsApi.exportCsv(dateParams())
+    const blob = new Blob([response.data], { type: 'text/csv;charset=utf-8;' })
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', `smart-drink-report-${fromDate.value || 'all'}-to-${toDate.value || 'today'}.csv`)
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    window.URL.revokeObjectURL(url)
+  } catch {
+    exportError.value = 'Không thể xuất file CSV. Vui lòng thử lại.'
+  } finally {
+    exportingCsv.value = false
+  }
+}
+
+async function openInspectorModal(logId, openerEl) {
+  modalOpenerEl = openerEl || null
+  inspectorModalOpen.value = true
+  inspectorLoading.value = true
+  inspectorError.value = ''
+  inspectorDetail.value = null
+  try {
+    const { data } = await adminReportsApi.recommendationLogDetail(logId, {
+      window_hours: windowHours.value,
+    })
+    inspectorDetail.value = data.data ?? null
+  } catch {
+    inspectorError.value = 'Không tải được chi tiết pipeline cho phiên gợi ý này.'
+  } finally {
+    inspectorLoading.value = false
+  }
+}
+
+function closeInspectorModal() {
+  inspectorModalOpen.value = false
+  modalOpenerEl?.focus?.()
+  modalOpenerEl = null
+}
+
+function selectTab(tab) {
+  activeTab.value = tab
+  router.replace({ query: { ...route.query, tab } })
+}
+
+function onGranularityChange(value) {
+  granularity.value = value
+  loadOverview()
+}
+
+function loadAiAnalytics() {
   loadEffectiveness()
   loadAbComparison()
 }
 
+function loadAll() {
+  if (!validateDateRange()) return
+  loadOverview()
+  loadPeakHours()
+  loadWeatherCorrelation()
+  loadBestSellers()
+  loadAiAnalytics()
+  if (activeTab.value === 'inspector') {
+    inspectorTabRef.value?.reload?.()
+  }
+}
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    if (VALID_TABS.includes(String(tab))) {
+      activeTab.value = String(tab)
+    }
+  },
+)
+
 onMounted(loadAll)
 
-function positionLabel(position) {
-  return `Vị trí #${Number(position) + 1}`
-}
+const kpiCards = computed(() => {
+  const k = overviewData.kpis
+  const c = overviewData.changes
 
-function strategyTitle(strategy) {
-  return STRATEGY_LABELS[strategy] ?? strategy
-}
+  return [
+    {
+      key: 'revenue',
+      label: 'Tổng doanh thu (Done)',
+      value: formatVnd(k.total_revenue),
+      sub: overviewData.previous_period ? `Kỳ trước: ${formatVnd(overviewData.previous_period.kpis?.total_revenue)}` : 'Toàn bộ đơn hoàn tất',
+      delta: c.revenue_pct,
+      deltaSuffix: '%',
+      inverseTrend: false,
+      icon: Banknote,
+      accentClass: 'bg-primary/10 text-primary',
+    },
+    {
+      key: 'orders',
+      label: 'Đơn hoàn tất',
+      value: String(k.completed_orders ?? 0),
+      sub: `Tổng ${k.total_orders ?? 0} đơn đã tạo`,
+      delta: c.completed_orders_pct,
+      deltaSuffix: '%',
+      inverseTrend: false,
+      icon: ShoppingBag,
+      accentClass: 'bg-teal-50 text-teal-700',
+    },
+    {
+      key: 'aov',
+      label: 'Giá trị đơn TB (AOV)',
+      value: formatVnd(k.aov),
+      sub: 'Doanh thu / Đơn hoàn tất',
+      delta: c.aov_pct,
+      deltaSuffix: '%',
+      inverseTrend: false,
+      icon: Receipt,
+      accentClass: 'bg-amber-50 text-amber-800',
+    },
+    {
+      key: 'cancel',
+      label: 'Tỉ lệ hủy đơn',
+      value: `${k.cancellation_rate ?? 0}%`,
+      sub: `${k.cancelled_orders ?? 0} đơn đã hủy`,
+      delta: c.cancellation_rate_delta,
+      deltaSuffix: ' điểm %',
+      inverseTrend: true,
+      icon: XCircle,
+      accentClass: 'bg-rose-50 text-rose-700',
+    },
+  ]
+})
 
-function variantTitle(variant) {
-  return VARIANT_LABELS[variant] ?? variant
+function rankBadgeClass(index) {
+  if (index === 0) return 'bg-amber-100 text-amber-900 border-amber-300'
+  if (index === 1) return 'bg-slate-200 text-slate-800 border-slate-300'
+  if (index === 2) return 'bg-orange-100 text-orange-900 border-orange-300'
+  return 'bg-slate-50 text-slate-600 border-slate-200'
 }
 
 function formatAverageRating(value) {
   if (value === null || value === undefined) return '—'
-
-  return `${Number(value).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ★`
-}
-
-function formatCurrency(value) {
-  return `${Number(value ?? 0).toLocaleString('vi-VN')} ₫`
+  return Number(value).toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 }
 
 function formatCostUsd(value) {
@@ -159,293 +406,431 @@ function formatCostUsd(value) {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background">
+  <div class="min-h-screen bg-slate-50">
     <AdminNavbar />
 
-    <div class="max-w-[1000px] mx-auto px-4 md:px-6 py-8 flex flex-col gap-6">
-      <div>
-        <p class="text-xs font-semibold text-primary uppercase tracking-wide">Quản trị</p>
-        <h1 class="font-heading font-bold text-2xl text-foreground mt-1">Báo cáo thống kê</h1>
-        <p class="text-sm text-muted-foreground mt-1">Theo dõi doanh thu, món bán chạy và hiệu quả thực nghiệm AI A/B.</p>
+    <main class="max-w-[1360px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col gap-5">
+      <!-- Page Title & Actions -->
+      <div class="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <p class="text-xs font-semibold text-primary uppercase tracking-wider">Cổng Quản trị · BI &amp; Explainable AI</p>
+          <h1 class="font-heading font-bold text-2xl text-foreground mt-0.5">
+            Báo cáo Thống kê &amp; Soi Pipeline AI
+          </h1>
+          <p class="text-sm text-muted-foreground mt-1">
+            Phân tích doanh thu theo thời tiết/giờ cao điểm, đối chứng A/B và kiểm tra từng bước gợi ý của AI.
+          </p>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            :disabled="exportingCsv"
+            class="h-10 inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-xs font-semibold text-foreground hover:bg-slate-100 transition-colors cursor-pointer disabled:opacity-50"
+            @click="handleExportCsv"
+          >
+            <Download :size="15" class="text-primary" />
+            <span>{{ exportingCsv ? 'Đang xuất CSV…' : 'Xuất CSV (Excel)' }}</span>
+          </button>
+          <BaseButton :full-width="false" size="sm" type="button" @click="loadAll">
+            <RefreshCw :size="14" /> Làm mới
+          </BaseButton>
+        </div>
       </div>
 
-      <BaseCard padding="sm" class="flex items-end gap-3 flex-wrap">
-        <FormField v-model="fromDate" label="Từ ngày" type="date" class="w-auto" />
-        <FormField v-model="toDate" label="Đến ngày" type="date" class="w-auto" />
-        <BaseButton :full-width="false" @click="loadAll">Áp dụng</BaseButton>
-      </BaseCard>
+      <!-- Global Date Filter Bar -->
+      <BaseCard padding="sm" class="flex flex-col gap-3">
+        <div class="flex flex-wrap items-end gap-3">
+          <FormField v-model="fromDate" label="Từ ngày" type="date" class="w-auto" />
+          <FormField v-model="toDate" label="Đến ngày" type="date" class="w-auto" />
+          <BaseButton :full-width="false" type="button" @click="loadAll">Áp dụng</BaseButton>
 
-      <BaseCard padding="lg" class="flex flex-col gap-4">
-        <SectionHeader title="Tổng quan doanh thu" />
-        <p class="text-sm text-muted-foreground -mt-3">Chỉ tính các đơn hàng đã hoàn tất trong khoảng thời gian đã chọn.</p>
-
-        <p v-if="bestSellersLoading" class="text-sm text-muted-foreground">Đang tải doanh thu…</p>
-        <p v-else-if="bestSellersError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
-          {{ bestSellersError }}
-        </p>
-        <div v-else class="flex items-center gap-4 rounded-2xl border border-primary/15 bg-primary/5 p-5">
-          <div class="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary/10">
-            <Banknote :size="24" class="text-primary" />
-          </div>
-          <div>
-            <p class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tổng doanh thu</p>
-            <p class="mt-1 font-heading text-3xl font-bold text-foreground">{{ formatCurrency(totalRevenue) }}</p>
+          <div class="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+            <span class="text-xs font-medium text-muted-foreground mr-1">Chọn nhanh:</span>
+            <button
+              type="button"
+              class="h-8 rounded-lg border border-border bg-white px-2.5 text-xs font-medium text-foreground hover:bg-secondary transition-colors cursor-pointer"
+              @click="applyPresetDays(7)"
+            >
+              7 ngày
+            </button>
+            <button
+              type="button"
+              class="h-8 rounded-lg border border-border bg-white px-2.5 text-xs font-medium text-foreground hover:bg-secondary transition-colors cursor-pointer"
+              @click="applyPresetDays(30)"
+            >
+              30 ngày
+            </button>
+            <button
+              type="button"
+              class="h-8 rounded-lg border border-border bg-white px-2.5 text-xs font-medium text-foreground hover:bg-secondary transition-colors cursor-pointer"
+              @click="applyPresetDays('month')"
+            >
+              Tháng này
+            </button>
           </div>
         </div>
+
+        <p v-if="dateValidationError" class="text-xs font-medium text-destructive">
+          {{ dateValidationError }}
+        </p>
+        <p v-if="exportError" class="text-xs font-medium text-destructive">
+          {{ exportError }}
+        </p>
       </BaseCard>
 
-      <BaseCard padding="lg" class="flex flex-col gap-4">
-        <SectionHeader title="Món bán chạy nhất" />
-        <p class="text-sm text-muted-foreground -mt-3">Chỉ tính các đơn đã ở trạng thái "Hoàn tất".</p>
+      <!-- Tabs Navigation -->
+      <div class="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2" role="tablist" aria-label="Nhóm báo cáo">
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'business'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer"
+          :class="
+            activeTab === 'business'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-white border border-slate-200 text-muted-foreground hover:text-foreground'
+          "
+          @click="selectTab('business')"
+        >
+          <BarChart3 :size="16" />
+          Doanh thu &amp; Kinh doanh
+        </button>
 
-        <p v-if="bestSellersLoading" class="text-sm text-muted-foreground">Đang tải…</p>
-        <p v-else-if="bestSellersError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
-          {{ bestSellersError }}
-        </p>
-        <p v-else-if="bestSellers.length === 0" class="text-sm text-muted-foreground">
-          Chưa có đơn hàng hoàn tất nào trong khoảng thời gian này.
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'ai-ab'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer"
+          :class="
+            activeTab === 'ai-ab'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-white border border-slate-200 text-muted-foreground hover:text-foreground'
+          "
+          @click="selectTab('ai-ab')"
+        >
+          <FlaskConical :size="16" />
+          Hiệu quả AI &amp; A/B Testing
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === 'inspector'"
+          class="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition-colors cursor-pointer"
+          :class="
+            activeTab === 'inspector'
+              ? 'bg-slate-900 text-white shadow-xs'
+              : 'bg-white border border-slate-200 text-muted-foreground hover:text-foreground'
+          "
+          @click="selectTab('inspector')"
+        >
+          <Microscope :size="16" />
+          AI Pipeline Inspector
+        </button>
+      </div>
+
+      <!-- TAB 1: BUSINESS ANALYTICS -->
+      <section v-if="activeTab === 'business'" class="flex flex-col gap-5">
+        <p v-if="overviewError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-4 py-3">
+          {{ overviewError }}
         </p>
 
-        <div v-else class="overflow-x-auto">
-          <table class="w-full text-sm border-collapse">
-            <thead>
-              <tr class="border-b border-border">
-                <th class="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">#</th>
-                <th class="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Món</th>
-                <th class="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Danh mục</th>
-                <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">SL bán</th>
-                <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Đánh giá</th>
-                <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Doanh thu</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="(row, index) in bestSellers"
-                :key="row.drink_id"
-                class="border-b border-border/60 hover:bg-secondary/30 transition-colors"
+        <!-- KPI Summary Strip -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div
+            v-for="card in kpiCards"
+            :key="card.key"
+            class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-2"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{{ card.label }}</span>
+              <span class="size-9 rounded-xl flex items-center justify-center shrink-0" :class="card.accentClass">
+                <component :is="card.icon" :size="18" />
+              </span>
+            </div>
+
+            <div v-if="overviewLoading" class="h-8 w-28 rounded-lg bg-muted/60 animate-pulse" />
+            <p v-else class="font-mono tabular-nums text-2xl font-bold text-foreground">
+              {{ card.value }}
+            </p>
+
+            <div class="flex items-center justify-between gap-2 text-xs">
+              <span class="text-muted-foreground truncate">{{ card.sub }}</span>
+              <span
+                v-if="card.delta !== null && card.delta !== undefined && !overviewLoading"
+                class="inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 font-mono text-[11px] font-semibold shrink-0"
+                :class="
+                  (card.inverseTrend ? card.delta <= 0 : card.delta >= 0)
+                    ? 'bg-emerald-50 text-emerald-700'
+                    : 'bg-rose-50 text-rose-700'
+                "
               >
-                <td class="py-2.5 px-2 text-foreground font-semibold">{{ RANK_MEDALS[index] ?? index + 1 }}</td>
-                <td class="py-2.5 px-2 text-foreground">
-                  <span class="mr-1.5">{{ getCategoryEmoji(row.drink_category) }}</span>{{ row.drink_name }}
-                </td>
-                <td class="py-2.5 px-2 text-muted-foreground">{{ row.drink_category }}</td>
-                <td class="py-2.5 px-2 text-right text-foreground">{{ row.total_quantity }}</td>
-                <td class="py-2.5 px-2 text-right text-foreground">{{ formatAverageRating(row.average_rating) }}</td>
-                <td class="py-2.5 px-2 text-right font-bold text-primary">
-                  {{ Number(row.total_revenue).toLocaleString('vi-VN') }}đ
-                </td>
-              </tr>
-            </tbody>
-          </table>
+                <ArrowUpRight v-if="card.delta >= 0" :size="12" />
+                <ArrowDownRight v-else :size="12" />
+                {{ card.delta > 0 ? `+${card.delta}` : card.delta }}{{ card.deltaSuffix }}
+              </span>
+            </div>
+          </div>
         </div>
-      </BaseCard>
 
-      <BaseCard padding="lg" class="flex flex-col gap-4">
-        <SectionHeader title="Hiệu quả gợi ý" />
-        <p class="text-sm text-muted-foreground -mt-3">
-          Đối chiếu danh sách gợi ý với đơn hàng thực tế của cùng khách hàng trong 24h sau đó (tách riêng đơn đặt hợp lệ và đơn đã hoàn tất).
-        </p>
+        <!-- Revenue Combo Chart -->
+        <RevenueTrendChart
+          :series="overviewData.series"
+          :granularity="granularity"
+          :resolved-granularity="resolvedGranularity"
+          :loading="overviewLoading"
+          @update:granularity="onGranularityChange"
+        />
 
-        <p v-if="effectivenessLoading" class="text-sm text-muted-foreground">Đang tải…</p>
-        <p v-else-if="effectivenessError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
-          {{ effectivenessError }}
-        </p>
-        <template v-else>
-          <p v-if="effectiveness.total_recommendations === 0" class="text-sm text-muted-foreground">
-            Chưa có dữ liệu gợi ý nào được ghi nhận.
-          </p>
+        <!-- Peak Hours + Weather Correlation -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <PeakHoursChart
+            :hours="peakHoursData.hours"
+            :shifts="peakHoursData.shifts"
+            :peak-hour="peakHoursData.peak_hour"
+            :loading="peakHoursLoading"
+          />
+          <WeatherCorrelationChart
+            :bands="weatherData.bands"
+            :categories="weatherData.categories"
+            :loading="weatherLoading"
+          />
+        </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div class="bg-secondary/40 border border-border rounded-2xl p-5 flex flex-col items-center gap-1.5 text-center">
-              <Sparkles :size="20" class="text-primary" />
-              <span class="font-heading font-bold text-3xl text-foreground">{{ effectiveness.total_recommendations }}</span>
-              <span class="text-xs text-muted-foreground uppercase tracking-wide">Lượt gợi ý</span>
-            </div>
-            <div class="bg-secondary/40 border border-border rounded-2xl p-5 flex flex-col items-center gap-1.5 text-center">
-              <TrendingUp :size="20" class="text-primary" />
-              <span class="font-heading font-bold text-3xl text-foreground">{{ effectiveness.converted_recommendations }}</span>
-              <span class="text-xs text-muted-foreground uppercase tracking-wide">Lượt dẫn đến mua hàng</span>
-            </div>
-            <div class="bg-secondary/40 border border-border rounded-2xl p-5 flex flex-col items-center gap-1.5 text-center">
-              <Target :size="20" class="text-primary" />
-              <span class="font-heading font-bold text-3xl text-foreground">{{ effectiveness.conversion_rate }}%</span>
-              <span class="text-xs text-muted-foreground uppercase tracking-wide">Tỉ lệ đặt đơn (không hủy)</span>
-            </div>
-            <div class="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-5 flex flex-col items-center gap-1.5 text-center">
-              <CheckCircle2 :size="20" class="text-emerald-700" />
-              <span class="font-heading font-bold text-3xl text-emerald-800">{{ effectiveness.completed_conversion_rate }}%</span>
-              <span class="text-xs text-emerald-800/80 uppercase tracking-wide">Tỉ lệ hoàn tất (done)</span>
-              <span class="text-[11px] text-emerald-700">{{ effectiveness.completed_recommendations }} lượt hoàn tất</span>
-            </div>
-          </div>
-
-          <div v-if="Object.keys(effectiveness.conversion_by_position).length > 0" class="border-t border-dashed border-border pt-4 flex flex-col gap-2.5">
-            <h3 class="flex items-center gap-2 text-sm font-semibold text-foreground">
-              <BarChart3 :size="16" class="text-primary" /> Phân bố theo vị trí gợi ý được chọn mua
-            </h3>
-            <ul class="flex flex-col gap-1.5">
-              <li
-                v-for="(count, position) in effectiveness.conversion_by_position"
-                :key="position"
-                class="flex items-center justify-between text-sm text-foreground bg-muted/60 rounded-lg px-3.5 py-2"
-              >
-                <span class="text-muted-foreground">{{ positionLabel(position) }}</span>
-                <strong>{{ count }} lượt</strong>
-              </li>
-            </ul>
-          </div>
-        </template>
-      </BaseCard>
-
-      <BaseCard padding="lg" class="flex flex-col gap-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <!-- Best Sellers Table -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-4">
           <div>
-            <SectionHeader title="So sánh hiệu quả A/B giữa các chiến lược gợi ý" />
-            <p class="text-sm text-muted-foreground mt-1">
-              Theo dõi CTR, tỷ lệ thêm vào giỏ, chuyển đổi đơn hàng, độ trễ và chi phí API theo từng chiến lược/nhóm A/B.
+            <h2 class="font-heading text-base font-bold text-foreground flex items-center gap-2">
+              <Trophy :size="18" class="text-primary" />
+              Món bán chạy nhất
+            </h2>
+            <p class="text-xs text-muted-foreground mt-0.5">
+              Chỉ tính các đơn đã ở trạng thái "Hoàn tất" (bao gồm cả món đã ẩn khỏi menu).
             </p>
           </div>
-          <div class="flex items-center gap-2 shrink-0">
-            <span
-              v-if="abMeta"
-              class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border"
-              :class="abMeta.ab_enabled ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-secondary border-border text-muted-foreground'"
-            >
-              <FlaskConical :size="13" />
-              {{ abMeta.ab_enabled ? `A/B bật (${abMeta.experiment_key})` : 'A/B tắt · Nhóm theo chiến lược' }}
-            </span>
-            <select
-              v-model.number="windowHours"
-              class="h-9 rounded-xl border border-border bg-card px-2.5 text-xs font-semibold text-foreground outline-hidden focus:border-primary"
-              aria-label="Cửa sổ quy đổi"
-              @change="loadAbComparison"
-            >
-              <option :value="24">Cửa sổ 24 giờ</option>
-              <option :value="48">Cửa sổ 48 giờ</option>
-              <option :value="72">Cửa sổ 72 giờ</option>
-            </select>
+
+          <p v-if="bestSellersLoading" class="text-sm text-muted-foreground">Đang tải…</p>
+          <p v-else-if="bestSellersError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
+            {{ bestSellersError }}
+          </p>
+          <p v-else-if="bestSellers.length === 0" class="text-sm text-muted-foreground">
+            Chưa có đơn hàng hoàn tất nào trong khoảng thời gian này.
+          </p>
+
+          <div v-else class="overflow-x-auto">
+            <table class="w-full text-sm border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200">
+                  <th class="text-left py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Hạng</th>
+                  <th class="text-left py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Món</th>
+                  <th class="text-left py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Danh mục</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">SL bán</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Đánh giá</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Doanh thu</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(row, index) in bestSellers"
+                  :key="row.drink_id"
+                  class="border-b border-slate-100 hover:bg-secondary/30 transition-colors"
+                >
+                  <td class="py-2.5 px-3">
+                    <span
+                      class="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-xs font-mono font-bold"
+                      :class="rankBadgeClass(index)"
+                    >
+                      <Trophy v-if="index < 3" :size="12" />
+                      #{{ index + 1 }}
+                    </span>
+                  </td>
+                  <td class="py-2.5 px-3 font-medium text-foreground">
+                    <span class="inline-flex items-center gap-1.5">
+                      <Coffee :size="14" class="text-primary shrink-0" />
+                      {{ row.drink_name }}
+                    </span>
+                  </td>
+                  <td class="py-2.5 px-3 text-muted-foreground capitalize">{{ row.drink_category }}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums text-foreground">{{ row.total_quantity }}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums text-foreground">
+                    <span v-if="row.average_rating !== null" class="inline-flex items-center justify-end gap-1">
+                      {{ formatAverageRating(row.average_rating) }}
+                      <Star :size="13" class="text-amber-500 fill-amber-500" />
+                    </span>
+                    <span v-else class="text-muted-foreground">—</span>
+                  </td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-primary">
+                    {{ formatVnd(row.total_revenue) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: AI EFFECTIVENESS & A/B TESTING -->
+      <section v-else-if="activeTab === 'ai-ab'" class="flex flex-col gap-5">
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 class="font-heading text-base font-bold text-foreground flex items-center gap-2">
+                <Sparkles :size="18" class="text-primary" />
+                Hiệu quả gợi ý tổng quan &amp; A/B Testing
+              </h2>
+              <p class="text-xs text-muted-foreground mt-0.5">
+                Đối chiếu lượt gợi ý với đơn hàng cùng khách hàng trong cửa sổ quy đổi (không hủy vs hoàn tất done).
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span
+                v-if="abMeta"
+                class="inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold border"
+                :class="abMeta.ab_enabled ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-slate-100 border-slate-200 text-muted-foreground'"
+              >
+                <FlaskConical :size="13" />
+                {{ abMeta.ab_enabled ? `A/B bật (${abMeta.experiment_key})` : 'A/B tắt · Nhóm theo chiến lược' }}
+              </span>
+              <select
+                v-model.number="windowHours"
+                class="h-9 rounded-xl border border-border bg-white px-2.5 text-xs font-semibold text-foreground outline-hidden focus:border-primary"
+                aria-label="Cửa sổ quy đổi"
+                @change="loadAiAnalytics"
+              >
+                <option :value="24">Cửa sổ 24 giờ</option>
+                <option :value="48">Cửa sổ 48 giờ</option>
+                <option :value="72">Cửa sổ 72 giờ</option>
+              </select>
+            </div>
+          </div>
+
+          <p v-if="effectivenessError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
+            {{ effectivenessError }}
+          </p>
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center gap-3">
+              <Sparkles :size="20" class="text-primary shrink-0" />
+              <div>
+                <p class="text-[11px] text-muted-foreground uppercase font-semibold">Lượt gợi ý</p>
+                <p class="font-mono tabular-nums font-bold text-2xl text-foreground">
+                  {{ effectivenessLoading ? '…' : effectiveness.total_recommendations }}
+                </p>
+              </div>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center gap-3">
+              <TrendingUp :size="20" class="text-primary shrink-0" />
+              <div>
+                <p class="text-[11px] text-muted-foreground uppercase font-semibold">Dẫn đến đặt hàng</p>
+                <p class="font-mono tabular-nums font-bold text-2xl text-foreground">
+                  {{ effectivenessLoading ? '…' : effectiveness.converted_recommendations }}
+                </p>
+              </div>
+            </div>
+            <div class="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-center gap-3">
+              <Target :size="20" class="text-primary shrink-0" />
+              <div>
+                <p class="text-[11px] text-muted-foreground uppercase font-semibold">Tỉ lệ đặt đơn</p>
+                <p class="font-mono tabular-nums font-bold text-2xl text-primary">
+                  {{ effectivenessLoading ? '…' : `${effectiveness.conversion_rate}%` }}
+                </p>
+              </div>
+            </div>
+            <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 flex items-center gap-3">
+              <CheckCircle2 :size="20" class="text-emerald-700 shrink-0" />
+              <div>
+                <p class="text-[11px] text-emerald-900 uppercase font-semibold">Hoàn tất (done)</p>
+                <p class="font-mono tabular-nums font-bold text-2xl text-emerald-800">
+                  {{ effectivenessLoading ? '…' : `${effectiveness.completed_conversion_rate}%` }}
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 
-        <p v-if="abLoading" class="text-sm text-muted-foreground">Đang tải số liệu A/B…</p>
-        <p v-else-if="abError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
-          {{ abError }}
-        </p>
-        <p v-else-if="abGroups.length === 0" class="text-sm text-muted-foreground">
-          Chưa có phiên gợi ý nào trong khoảng thời gian này để so sánh.
-        </p>
-        <template v-else>
-          <div v-if="abSummary" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div class="rounded-xl bg-secondary/40 border border-border px-3.5 py-3">
-              <p class="text-[11px] text-muted-foreground uppercase font-semibold">Impressions</p>
-              <p class="font-heading font-bold text-xl text-foreground mt-0.5">{{ abSummary.impressions }}</p>
-            </div>
-            <div class="rounded-xl bg-secondary/40 border border-border px-3.5 py-3">
-              <p class="text-[11px] text-muted-foreground uppercase font-semibold">CTR</p>
-              <p class="font-heading font-bold text-xl text-foreground mt-0.5">{{ abSummary.ctr_percent }}%</p>
-            </div>
-            <div class="rounded-xl bg-secondary/40 border border-border px-3.5 py-3">
-              <p class="text-[11px] text-muted-foreground uppercase font-semibold">Add-to-Cart</p>
-              <p class="font-heading font-bold text-xl text-foreground mt-0.5">{{ abSummary.add_to_cart_rate }}%</p>
-            </div>
-            <div class="rounded-xl bg-secondary/40 border border-border px-3.5 py-3">
-              <p class="text-[11px] text-muted-foreground uppercase font-semibold">Đặt đơn</p>
-              <p class="font-heading font-bold text-xl text-primary mt-0.5">{{ abSummary.order_conversion_rate }}%</p>
-            </div>
-            <div class="rounded-xl bg-emerald-50/60 border border-emerald-200 px-3.5 py-3">
-              <p class="text-[11px] text-emerald-800/80 uppercase font-semibold">Hoàn tất (done)</p>
-              <p class="font-heading font-bold text-xl text-emerald-800 mt-0.5">{{ abSummary.completed_conversion_rate }}%</p>
-            </div>
-            <div class="rounded-xl bg-secondary/40 border border-border px-3.5 py-3">
-              <p class="text-[11px] text-muted-foreground uppercase font-semibold">Latency / Cost</p>
-              <p class="font-heading font-bold text-sm text-foreground mt-1">
-                {{ abSummary.avg_latency_ms !== null ? `${abSummary.avg_latency_ms}ms` : '—' }} · {{ formatCostUsd(abSummary.total_cost_usd) }}
-              </p>
-            </div>
-          </div>
+        <AbStrategyCharts
+          :ab-groups="abGroups"
+          :ab-summary="abSummary"
+          :conversion-by-position="effectiveness.conversion_by_position"
+          :loading="abLoading || effectivenessLoading"
+        />
 
-          <div class="overflow-x-auto">
+        <!-- A/B Strategy Detail Table -->
+        <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-4">
+          <h3 class="font-heading text-base font-bold text-foreground">
+            Bảng chi tiết theo chiến lược &amp; nhóm A/B
+          </h3>
+
+          <p v-if="abLoading" class="text-sm text-muted-foreground">Đang tải số liệu A/B…</p>
+          <p v-else-if="abError" class="text-sm text-destructive bg-destructive-bg rounded-xl px-3.5 py-2.5">
+            {{ abError }}
+          </p>
+          <p v-else-if="abGroups.length === 0" class="text-sm text-muted-foreground">
+            Chưa có phiên gợi ý nào trong khoảng thời gian này.
+          </p>
+          <div v-else class="overflow-x-auto">
             <table class="w-full text-sm border-collapse">
               <thead>
-                <tr class="border-b border-border">
-                  <th class="text-left py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Chiến lược / Nhóm A/B</th>
-                  <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Impr.</th>
-                  <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">CTR</th>
-                  <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Add Cart</th>
-                  <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Đặt đơn</th>
-                  <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Hoàn tất</th>
-                  <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Latency TB</th>
-                  <th class="text-right py-2.5 px-2 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Chi phí AI</th>
+                <tr class="border-b border-slate-200">
+                  <th class="text-left py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">Chiến lược / Nhóm</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">Impr.</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">CTR</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">Add Cart</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">Đặt đơn</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">Hoàn tất</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">Latency TB</th>
+                  <th class="text-right py-2.5 px-3 text-xs font-semibold text-muted-foreground uppercase">Chi phí AI</th>
                 </tr>
               </thead>
               <tbody>
                 <tr
                   v-for="row in abGroups"
                   :key="`${row.strategy}-${row.experiment_variant}`"
-                  class="border-b border-border/60 hover:bg-secondary/30 transition-colors"
+                  class="border-b border-slate-100 hover:bg-secondary/30 transition-colors"
                 >
-                  <td class="py-2.5 px-2">
+                  <td class="py-2.5 px-3">
                     <p class="font-semibold text-foreground">{{ strategyTitle(row.strategy) }}</p>
                     <p class="text-[11px] text-muted-foreground">{{ variantTitle(row.experiment_variant) }}</p>
                   </td>
-                  <td class="py-2.5 px-2 text-right font-semibold text-foreground">{{ row.impressions }}</td>
-                  <td class="py-2.5 px-2 text-right text-foreground">{{ row.ctr_percent }}%</td>
-                  <td class="py-2.5 px-2 text-right text-foreground">{{ row.add_to_cart_rate }}%</td>
-                  <td class="py-2.5 px-2 text-right font-bold text-primary">{{ row.order_conversion_rate }}%</td>
-                  <td class="py-2.5 px-2 text-right font-semibold text-emerald-700">{{ row.completed_conversion_rate }}%</td>
-                  <td class="py-2.5 px-2 text-right text-muted-foreground">
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums font-semibold">{{ row.impressions }}</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums">{{ row.ctr_percent }}%</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums">{{ row.add_to_cart_rate }}%</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums font-bold text-primary">{{ row.order_conversion_rate }}%</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-emerald-700">{{ row.completed_conversion_rate }}%</td>
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums text-muted-foreground">
                     {{ row.avg_latency_ms !== null ? `${row.avg_latency_ms} ms` : '—' }}
                   </td>
-                  <td class="py-2.5 px-2 text-right font-mono text-xs text-muted-foreground">
+                  <td class="py-2.5 px-3 text-right font-mono tabular-nums text-xs text-muted-foreground">
                     {{ formatCostUsd(row.total_cost_usd) }}
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
+        </div>
+      </section>
 
-          <div class="border-t border-dashed border-border pt-4 flex flex-col gap-3">
-            <h3 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Biểu đồ tỷ lệ tương tác theo chiến lược
-            </h3>
-            <div
-              v-for="row in abGroups"
-              :key="`bar-${row.strategy}-${row.experiment_variant}`"
-              class="flex flex-col gap-1.5 rounded-xl bg-muted/40 p-3"
-            >
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-semibold text-foreground">
-                  {{ strategyTitle(row.strategy) }}
-                  <span class="text-muted-foreground font-normal">({{ variantTitle(row.experiment_variant) }})</span>
-                </span>
-                <span class="text-muted-foreground">
-                  CTR {{ row.ctr_percent }}% · Cart {{ row.add_to_cart_rate }}% · Đơn {{ row.order_conversion_rate }}% · Done {{ row.completed_conversion_rate }}%
-                </span>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="w-12 text-[10px] text-muted-foreground shrink-0">CTR</span>
-                  <div class="h-2 flex-1 rounded-full bg-border/70 overflow-hidden">
-                    <div class="h-full rounded-full bg-amber-500 transition-all" :style="{ width: `${Math.min(100, row.ctr_percent)}%` }" />
-                  </div>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="w-12 text-[10px] text-muted-foreground shrink-0">Giỏ hàng</span>
-                  <div class="h-2 flex-1 rounded-full bg-border/70 overflow-hidden">
-                    <div class="h-full rounded-full bg-primary transition-all" :style="{ width: `${Math.min(100, row.add_to_cart_rate)}%` }" />
-                  </div>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="w-12 text-[10px] text-muted-foreground shrink-0">Đặt đơn</span>
-                  <div class="h-2 flex-1 rounded-full bg-border/70 overflow-hidden">
-                    <div class="h-full rounded-full bg-emerald-600 transition-all" :style="{ width: `${Math.min(100, row.order_conversion_rate)}%` }" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </template>
-      </BaseCard>
-    </div>
+      <!-- TAB 3: AI PIPELINE INSPECTOR -->
+      <section v-else>
+        <AiPipelineInspectorTab
+          ref="inspectorTabRef"
+          v-model:mask-email="maskEmailEnabled"
+          :from-date="fromDate"
+          :to-date="toDate"
+          :window-hours="windowHours"
+          :active="activeTab === 'inspector'"
+          @inspect="openInspectorModal"
+        />
+      </section>
+    </main>
+
+    <AiPipelineInspectorModal
+      :open="inspectorModalOpen"
+      :loading="inspectorLoading"
+      :error="inspectorError"
+      :detail="inspectorDetail"
+      :mask-email="maskEmailEnabled"
+      @close="closeInspectorModal"
+    />
   </div>
 </template>

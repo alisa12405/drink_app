@@ -3,7 +3,6 @@ import { useAuthStore } from '@/stores/auth'
 import AdminLoginView from '../views/AdminLoginView.vue'
 import AdminMenuView from '../views/AdminMenuView.vue'
 import AdminOrdersView from '../views/AdminOrdersView.vue'
-import AdminReportsView from '../views/AdminReportsView.vue'
 import AdminUsersView from '../views/AdminUsersView.vue'
 
 const router = createRouter({
@@ -46,7 +45,13 @@ const router = createRouter({
     {
       path: '/admin/reports',
       name: 'admin-reports',
-      component: AdminReportsView,
+      component: () => import('../views/AdminReportsView.vue'),
+      meta: { requiresAuth: true, requiresAdmin: true },
+    },
+    {
+      path: '/admin/ai-inspector',
+      name: 'admin-ai-inspector',
+      redirect: { name: 'admin-reports', query: { tab: 'inspector' } },
       meta: { requiresAuth: true, requiresAdmin: true },
     },
     {

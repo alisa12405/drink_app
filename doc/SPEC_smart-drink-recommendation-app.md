@@ -170,8 +170,15 @@
 | PATCH | `/api/admin/orders/{order}/status` | Admin | Chuyển trạng thái đơn hàng |
 | PATCH | `/api/admin/orders/{order}/payment` | Admin | Đánh dấu đã thu tiền mặt tại quầy (`cash` → `paid`) |
 | POST | `/api/admin/payments/{payment}/simulate-paid` | Admin (sandbox) | Giả lập IPN/webhook SePay khi `PAYMENT_SANDBOX_SIMULATE=true` |
+| GET | `/api/admin/reports/overview` | Admin | KPI tổng quan (PoP) & chuỗi doanh thu/số đơn theo thời gian |
+| GET | `/api/admin/reports/peak-hours` | Admin | Thống kê đơn & doanh thu theo 24 giờ và 4 ca phục vụ |
+| GET | `/api/admin/reports/weather-correlation` | Admin | Tương quan nhiệt độ đặt đơn với nhóm nóng/lạnh & danh mục đồ uống |
 | GET | `/api/admin/reports/best-selling-drinks` | Admin | Báo cáo món bán chạy và tổng doanh thu |
-| GET | `/api/admin/reports/recommendation-effectiveness` | Admin | Báo cáo tỷ lệ chuyển đổi gợi ý |
+| GET | `/api/admin/reports/recommendation-effectiveness` | Admin | Báo cáo tỷ lệ chuyển đổi gợi ý (đã tối ưu bỏ N+1) |
+| GET | `/api/admin/reports/ab-comparison` | Admin | So sánh hiệu quả A/B giữa các chiến lược gợi ý |
+| GET | `/api/admin/reports/recommendation-logs` | Admin | Nhật ký `recommendation_logs` phân trang kèm bộ lọc & masked email |
+| GET | `/api/admin/reports/recommendation-logs/{log}` | Admin | AI Pipeline Inspector chi tiết 4 giai đoạn cho 1 phiên gợi ý |
+| GET | `/api/admin/reports/export` | Admin | Xuất báo cáo kinh doanh CSV (UTF-8 BOM) |
 
 ### 2.4. Luồng xử lý gợi ý (Recommendation Flow — sequence)
 
