@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Services\Telemetry\ExternalCallLogger;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -9,6 +11,10 @@ use Throwable;
 
 class RecommendationReranker
 {
+    public function __construct(
+        private readonly ExternalCallLogger $callLogger,
+    ) {}
+
     /**
      * @var array<string, string>
      */
@@ -134,6 +140,13 @@ class RecommendationReranker
                 ->throw();
         } catch (Throwable $exception) {
             Cache::put('openai:reranker:unavailable', true, 300);
+            $this->callLogger->logFailure(
+                'openai',
+                'rerank',
+                $exception instanceof RequestException ? $exception->response->status() : null,
+                max(0, (int) round((hrtime(true) - $llmStart) / 1_000_000)),
+                $exception,
+            );
 
             throw $exception;
         }
@@ -159,6 +172,12 @@ class RecommendationReranker
                 6,
             );
         }
+
+        $this->callLogger->logSuccess('openai', 'rerank', $response->status(), $llmLatencyMs, [
+            'tokens_in' => $promptTokens,
+            'tokens_out' => $completionTokens,
+            'estimated_cost_usd' => $estimatedCostUsd,
+        ]);
 
         $text = $this->outputText(is_array($payload) ? $payload : []);
         $decoded = json_decode($text, true);

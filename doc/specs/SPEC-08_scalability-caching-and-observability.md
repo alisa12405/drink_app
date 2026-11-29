@@ -1,6 +1,6 @@
 # SPEC-08: Tối ưu Hiệu năng, Chiến lược Mở rộng Vector (Caching / Vector DB) & Observability cho LLM
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE — Đã triển khai & xác minh (2026-11-29)`  
 > **Mức ưu tiên:** `P2 — Điểm cộng Kỹ thuật Hệ thống & Kiến trúc Production`  
 > **Liên kết backlog hiện có:** `PERF-01`, `OBS-01` trong `AGENTS.md`  
 > **Phụ thuộc:** [SPEC-02](SPEC-02_hybrid-multi-signal-and-cold-start.md), [SPEC-03](SPEC-03_offline-evaluation-and-ab-testing.md)  
@@ -80,20 +80,30 @@
 
 ---
 
-## 5. Kế hoạch Kiểm thử & Acceptance Criteria
+## 5. Kế hoạch Kiểm thử & Kết quả Thực nghiệm
 
-- **Unit & Feature Tests:**
-  - `VectorIndexTest`: kiểm tra L2-normalized dot-product cho kết quả bằng `cosineSimilarity` với sai số `< 1e-6`; kiểm tra invalidation cache khi sửa món.
-  - `RecommendationCacheTest`: gọi 2 lần liên tiếp cùng context → lần 2 không gọi lại `Http::fake()` OpenAI và trả `meta.cache_hit = true`; cập nhật preference hoặc thêm rating làm mất hiệu lực cache cũ.
-  - `LlmBudgetGuardTest`: khi chi phí ngày đạt ngưỡng, `RecommendationService` tự hạ cấp sang `hybrid` (không gọi OpenAI) và vẫn trả `200 OK`.
-  - `RequestIdMiddlewareTest`: response luôn trả `X-Request-Id`.
-- **Acceptance Criteria:**
-  - Cache HIT phản hồi `< 80ms` cục bộ.
-  - Không còn tình trạng kéo cột `description_embedding` khi khách chỉ gọi `GET /api/drinks` (xem menu thường).
+- **Unit & Feature Tests (chạy trên image sạch `drink-app-app:latest`):**
+  - `VectorIndexTest`: kiểm tra L2-normalized dot-product (`RedisNormalizedVectorIndex`) cho kết quả trùng khớp `cosineSimilarity` với sai số `< 1e-6`, fallback khi `VECTOR_DRIVER=qdrant` gặp lỗi và tự động invalidate cache khi `Drink` cập nhật qua `DrinkObserver`.
+  - `RecommendationCacheTest`: gọi 2 lần liên tiếp cùng context → lần 2 HIT cache (`X-Cache: HIT`, `meta.cache_hit = true`) không gọi lại `Http::fake()` OpenAI; `?refresh=1`, cập nhật preference, thêm rating hoặc sửa món đều làm mất hiệu lực / làm mới cache.
+  - `LlmBudgetGuardTest`: khi ước tính chi phí trong ngày vượt `OPENAI_DAILY_BUDGET_USD`, `RecommendationService` bỏ qua OpenAI re-rank và hạ cấp an toàn về `hybrid` vẫn trả `200 OK`.
+  - `ObservabilityHealthTest` & `SurfaceIsolationTest`: mọi response `/api/*` luôn kèm header UUID `X-Request-Id`; `GET /api/health` public trả `200`; `GET /api/admin/system/health` trả `404` trên `APP_SURFACE=public`, `401` khi chưa đăng nhập và `200` trên `APP_SURFACE=admin` cho admin.
+  - Full PHPUnit backend suite: **181 test / 1,911 assertion pass** (`OK (181 tests, 1911 assertions)`); Laravel Pint `--test` **32/32 file pass**.
+- **Kết quả Benchmark Vector (`php artisan recommendations:benchmark-vector --sizes=50,1000,10000 --iterations=3`):**
+
+| Quy mô danh mục | `mysql_json` (avg) | `php_redis` normalized dot-product (avg / p95) | Tốc độ cải thiện |
+|---|---:|---:|---:|
+| 50 món | `8.78 ms` | `0.73 ms` (`p95 0.74 ms`) | **11.96x** |
+| 1,000 món | `165.93 ms` | `14.71 ms` (`p95 14.87 ms`) | **11.28x** |
+| 10,000 món | `1,668.31 ms` | `156.37 ms` (`p95 173.92 ms`) | **10.67x** |
+
+- **Triển khai & Kiểm thử Live:**
+  - `docker compose build site admin-site`: pass (`oxlint` 0 warnings/errors + `eslint` + `vite build`, bundle public đạt `CLEAN_PUBLIC_BUNDLE`).
+  - Stack production giữ nguyên **12/12 container** (service `qdrant` nằm dưới optional `profiles: ["vector-db"]`).
+  - Live HTTP smoke check: `https://drinks.hmmh.click/api/health` (`200 OK` kèm `x-request-id`), `https://drinks.hmmh.click/api/admin/system/health` (`404`), `http://127.0.0.1:8088/api/health` (`200 OK` kèm `X-Request-Id`), `http://127.0.0.1:8088/api/admin/system/health` chưa đăng nhập (`401`).
 
 ---
 
-## 6. Câu hỏi mở cần chốt trước khi lập trình
+## 6. Quyết định kiến trúc đã chốt
 
-1. **Có triển khai container `qdrant` thật trong Docker Compose không?** Hay chỉ implement `VectorIndexInterface` + `RedisNormalizedVectorIndex` chạy production, còn `QdrantVectorIndex` để ở docker compose `profiles: ["vector-db"]` để bật khi benchmark? *(Khuyến nghị: để ở optional profile để không làm nặng RAM server production đang chạy 7 container).*
-2. **Trải nghiệm chờ LLM:** Giữ 1 API call kèm cache 15 phút (lần 1 ~2.5–3s, các lần sau `< 50ms`) hay làm thêm SSE streaming progress?
+1. **Vector Index Abstraction (`VectorIndexInterface`):** Triển khai `RedisNormalizedVectorIndex` làm driver mặc định (`VECTOR_DRIVER=php_redis`) lưu unit vector chuẩn hoá L2 trên Redis + fallback `QdrantVectorIndex` (`VECTOR_DRIVER=qdrant`). Service `qdrant` trong `docker-compose.yml` được đặt dưới `profiles: ["vector-db"]` để không tăng RAM stack 12 container production nhưng sẵn sàng bật khi benchmark/scale lớn.
+2. **Chiến lược giảm độ trễ LLM (Latency UX):** Giữ kiến trúc **1 HTTP call** chuẩn REST kết hợp **2 tầng Redis cache** (`DrinkCatalogCacheService` tách `description_embedding` khỏi menu + `RecommendationCacheService` TTL 15 phút theo user/context/menu version/preference/rating, trả header `X-Cache: HIT|MISS`) và hỗ trợ `?refresh=1` trên nút làm mới ở frontend, tối ưu cho PHP-FPM + Nginx + Cloudflare.

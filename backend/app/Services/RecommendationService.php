@@ -2,16 +2,20 @@
 
 namespace App\Services;
 
+use App\Contracts\VectorIndexInterface;
 use App\Enums\OrderStatus;
 use App\Enums\TemperatureType;
 use App\Models\Drink;
 use App\Models\RecommendationLog;
 use App\Models\User;
 use App\Models\UserPreference;
+use App\Services\Cache\DrinkCatalogCacheService;
+use App\Services\Cache\RecommendationCacheService;
 use App\Services\Recommendation\ContextPopularityService;
 use App\Services\Recommendation\DiversityRanker;
 use App\Services\Recommendation\ExperimentBucketer;
 use App\Services\Recommendation\HybridScoringService;
+use App\Services\Telemetry\LlmBudgetGuard;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -27,8 +31,11 @@ class RecommendationService
         private readonly HybridScoringService $hybridScoringService,
         private readonly DiversityRanker $diversityRanker,
         private readonly ContextPopularityService $contextPopularityService,
-        private readonly EmbeddingService $embeddingService,
         private readonly ExperimentBucketer $experimentBucketer,
+        private readonly DrinkCatalogCacheService $catalogCache,
+        private readonly VectorIndexInterface $vectorIndex,
+        private readonly RecommendationCacheService $recommendationCache,
+        private readonly LlmBudgetGuard $budgetGuard,
     ) {}
 
     /**
@@ -73,17 +80,26 @@ class RecommendationService
         ?float $lon = null,
         ?string $occasion = null,
         ?string $strategyOverride = null,
+        bool $refresh = false,
     ): array {
         $startedAt = hrtime(true);
         $context = $this->context($lat, $lon);
         $context['occasion'] = $occasion;
+        $preference = $user->preference()->first();
 
-        $allDrinks = Drink::query()->available()->orderBy('id')->get();
+        $cacheKey = $this->recommendationCache->buildKey($user, $preference, $context, $occasion, $strategyOverride);
+        if (! $refresh) {
+            $cached = $this->recommendationCache->get($cacheKey, $context, $this->elapsedMs($startedAt));
+            if ($cached !== null) {
+                return $cached;
+            }
+        }
+
+        $allDrinks = $this->catalogCache->getAvailableDrinks();
         if ($allDrinks->isEmpty()) {
             return $this->emptyResult($context, $this->elapsedMs($startedAt));
         }
 
-        $preference = $user->preference()->first();
         $allergyFiltered = $this->allergyFilterService->filter($allDrinks, $preference);
         $safeDrinks = $allergyFiltered['safe'];
         $removedByAllergy = $allergyFiltered['removed_count'];
@@ -116,6 +132,7 @@ class RecommendationService
 
         $profileVector = $preference?->profile_embedding ?? [];
         $hasSemanticRanking = $this->hasUsableSemanticData($profileVector, $drinks);
+        $budgetGuarded = false;
 
         if (in_array($forcedStrategy, ['popular', 'rule_based', 'semantic_only'], true)) {
             $candidates = match ($forcedStrategy) {
@@ -145,6 +162,11 @@ class RecommendationService
                 $strategy = 'hybrid';
                 $llmRanked = null;
                 $isFallback = false;
+            } elseif (! $this->budgetGuard->canSpend()) {
+                $budgetGuarded = true;
+                $strategy = 'hybrid';
+                $llmRanked = null;
+                $isFallback = true;
             } else {
                 $strategy = $forcedStrategy === 'hybrid_llm'
                     ? 'hybrid'
@@ -176,6 +198,10 @@ class RecommendationService
                 if ($llmRanked !== null) {
                     $strategy = 'hybrid_llm';
                     $isFallback = false;
+                    $costUsd = (float) ($llmRanked['usage']['estimated_cost_usd'] ?? 0.0);
+                    if ($costUsd > 0.0) {
+                        $this->budgetGuard->recordCost($costUsd, 'recommendation_rerank');
+                    }
                 } else {
                     $isFallback = true;
                 }
@@ -215,7 +241,7 @@ class RecommendationService
             $telemetry,
         );
 
-        return [
+        $result = [
             'recommendations' => $recommendations,
             'meta' => [
                 'strategy' => $strategy,
@@ -223,6 +249,8 @@ class RecommendationService
                 'user_tier' => $userTier,
                 'weights' => $weights,
                 'fallback' => $isFallback,
+                'cache_hit' => false,
+                'budget_guarded' => $budgetGuarded,
                 'context' => $context,
                 'filter_summary' => $filterSummary,
                 'recommendation_log_id' => $logId,
@@ -236,6 +264,10 @@ class RecommendationService
                     : $this->reasonSummary($context, $preference, $strategy),
             ],
         ];
+
+        $this->recommendationCache->put($cacheKey, $result);
+
+        return $result;
     }
 
     /**
@@ -360,10 +392,17 @@ class RecommendationService
         bool $hasSemanticRanking,
     ): Collection {
         $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
+        $semanticScores = $hasSemanticRanking
+            ? $this->vectorIndex->scoreCandidates(
+                $profileVector,
+                $drinks->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all(),
+                $this->extractFallbackVectors($drinks),
+            )
+            : [];
 
-        return $drinks->map(function (Drink $drink) use ($tasteTags, $profileVector, $hasSemanticRanking): array {
+        return $drinks->map(function (Drink $drink) use ($tasteTags, $semanticScores, $hasSemanticRanking): array {
             $score = $hasSemanticRanking
-                ? max(0.0, $this->embeddingService->cosineSimilarity($profileVector, $drink->description_embedding ?? []))
+                ? (float) ($semanticScores[$drink->id] ?? 0.0)
                 : $this->tagOverlap($tasteTags, $drink->tags ?? []);
 
             return [
@@ -574,8 +613,27 @@ class RecommendationService
             return false;
         }
 
-        return $drinks->contains(fn (Drink $drink): bool => is_array($drink->description_embedding)
-            && count($drink->description_embedding) === count($profileVector));
+        return $this->vectorIndex->hasIndexedVectors(
+            $drinks->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all(),
+            $this->extractFallbackVectors($drinks),
+        );
+    }
+
+    /**
+     * @param  Collection<int, Drink>  $drinks
+     * @return array<int, float[]>
+     */
+    private function extractFallbackVectors(Collection $drinks): array
+    {
+        $vectors = [];
+        foreach ($drinks as $drink) {
+            $vec = $drink->description_embedding;
+            if (is_array($vec) && $vec !== []) {
+                $vectors[(int) $drink->id] = $vec;
+            }
+        }
+
+        return $vectors;
     }
 
     /**

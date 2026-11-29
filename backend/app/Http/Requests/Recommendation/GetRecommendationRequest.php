@@ -26,6 +26,7 @@ class GetRecommendationRequest extends FormRequest
             'lat' => ['nullable', 'required_with:lon', 'numeric', 'between:-90,90'],
             'lon' => ['nullable', 'required_with:lat', 'numeric', 'between:-180,180'],
             'occasion' => ['nullable', 'string', 'max:100'],
+            'refresh' => ['nullable', 'boolean'],
             'strategy_override' => [
                 'nullable',
                 'string',

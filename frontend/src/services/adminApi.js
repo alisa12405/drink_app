@@ -64,3 +64,7 @@ export const adminReportsApi = {
   exportCsv: (params) =>
     apiClient.get('/admin/reports/export', { params, responseType: 'blob' }),
 }
+
+export const adminSystemApi = {
+  health: () => apiClient.get('/admin/system/health'),
+}

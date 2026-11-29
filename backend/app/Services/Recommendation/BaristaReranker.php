@@ -5,6 +5,8 @@ namespace App\Services\Recommendation;
 use App\Enums\IceLevel;
 use App\Enums\SugarLevel;
 use App\Models\UserPreference;
+use App\Services\Telemetry\ExternalCallLogger;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
@@ -13,6 +15,10 @@ use Throwable;
 class BaristaReranker
 {
     private const CIRCUIT_CACHE_KEY = 'openai:reranker:unavailable';
+
+    public function __construct(
+        private readonly ExternalCallLogger $callLogger,
+    ) {}
 
     /**
      * Re-rank filtered real menu candidates and generate natural barista advice + suggested drink options.
@@ -167,6 +173,13 @@ class BaristaReranker
                 ->throw();
         } catch (Throwable $exception) {
             Cache::put(self::CIRCUIT_CACHE_KEY, true, 300);
+            $this->callLogger->logFailure(
+                'openai',
+                'barista_rerank',
+                $exception instanceof RequestException ? $exception->response->status() : null,
+                max(0, (int) round((hrtime(true) - $startedAt) / 1_000_000)),
+                $exception,
+            );
 
             throw $exception;
         }
@@ -174,6 +187,11 @@ class BaristaReranker
         $llmLatencyMs = max(0, (int) round((hrtime(true) - $startedAt) / 1_000_000));
         $payload = $response->json();
         $usage = $this->extractUsage(is_array($payload) ? $payload : [], $llmLatencyMs);
+        $this->callLogger->logSuccess('openai', 'barista_rerank', $response->status(), $llmLatencyMs, [
+            'tokens_in' => $usage['prompt_tokens'],
+            'tokens_out' => $usage['completion_tokens'],
+            'estimated_cost_usd' => $usage['estimated_cost_usd'],
+        ]);
         $decoded = json_decode($this->outputText(is_array($payload) ? $payload : []), true);
 
         if (

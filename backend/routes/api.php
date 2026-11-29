@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\PreferenceController;
 use App\Http\Controllers\Api\RatingController;
 use App\Http\Controllers\Api\RecommendationController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\SystemHealthController;
 use App\Http\Controllers\Api\ToppingController;
 use Illuminate\Support\Facades\Route;
 
@@ -32,6 +33,7 @@ Route::prefix('auth')->group(function () use ($surface) {
     });
 });
 
+Route::get('health', [SystemHealthController::class, 'publicHealth']);
 Route::get('drinks/{drink}/image', [DrinkController::class, 'image']);
 
 Route::middleware(['auth:sanctum', 'active', 'surface.token'])->group(function () {
@@ -121,5 +123,6 @@ if ($surface->allowsAdmin()) {
             Route::get('reports/recommendation-logs', [ReportController::class, 'recommendationLogs']);
             Route::get('reports/recommendation-logs/{log}', [ReportController::class, 'showRecommendationLog']);
             Route::get('reports/export', [ReportController::class, 'export']);
+            Route::get('system/health', [SystemHealthController::class, 'adminHealth']);
         });
 }

@@ -2,10 +2,14 @@
 
 namespace App\Services;
 
+use App\Services\Telemetry\ExternalCallLogger;
+use App\Services\Telemetry\LlmBudgetGuard;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
+use Throwable;
 
 /**
  * Goi OpenAI Embeddings API (text-embedding-3-small) va tinh cosine similarity.
@@ -13,6 +17,18 @@ use RuntimeException;
  */
 class EmbeddingService
 {
+    private readonly ExternalCallLogger $callLogger;
+
+    private readonly LlmBudgetGuard $budgetGuard;
+
+    public function __construct(
+        ?ExternalCallLogger $callLogger = null,
+        ?LlmBudgetGuard $budgetGuard = null,
+    ) {
+        $this->callLogger = $callLogger ?? app(ExternalCallLogger::class);
+        $this->budgetGuard = $budgetGuard ?? app(LlmBudgetGuard::class);
+    }
+
     /**
      * Sinh vector embedding cho mot doan text (menu description hoac user profile_text).
      *
@@ -31,12 +47,44 @@ class EmbeddingService
         }
 
         $expectedDimensions = (int) config('services.openai.embedding_dimensions');
-        $response = $this->postWithRetry('/embeddings', [
-            'model' => config('services.openai.embedding_model'),
-            'input' => $text,
-            'encoding_format' => 'float',
-            'dimensions' => $expectedDimensions,
-        ], $key);
+        $startedAt = hrtime(true);
+
+        try {
+            $response = $this->postWithRetry('/embeddings', [
+                'model' => config('services.openai.embedding_model'),
+                'input' => $text,
+                'encoding_format' => 'float',
+                'dimensions' => $expectedDimensions,
+            ], $key);
+        } catch (Throwable $exception) {
+            $this->callLogger->logFailure(
+                'openai',
+                'embedding',
+                $exception instanceof RequestException ? $exception->response->status() : null,
+                max(0, (int) round((hrtime(true) - $startedAt) / 1_000_000)),
+                $exception,
+                fallbackUsed: false,
+            );
+
+            throw $exception;
+        }
+
+        $latencyMs = max(0, (int) round((hrtime(true) - $startedAt) / 1_000_000));
+        $promptTokens = is_numeric($response->json('usage.prompt_tokens'))
+            ? (int) $response->json('usage.prompt_tokens')
+            : null;
+        $costUsd = $promptTokens !== null
+            ? round(($promptTokens / 1_000_000) * (float) config('recommendation.budget.embedding_per_1m_usd', 0.02), 6)
+            : null;
+
+        $this->callLogger->logSuccess('openai', 'embedding', $response->status(), $latencyMs, [
+            'tokens_in' => $promptTokens,
+            'tokens_out' => 0,
+            'estimated_cost_usd' => $costUsd,
+        ]);
+        if ($costUsd !== null && $costUsd > 0.0) {
+            $this->budgetGuard->recordCost($costUsd, 'embedding');
+        }
 
         $vector = $response->json('data.0.embedding');
 

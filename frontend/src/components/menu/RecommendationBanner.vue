@@ -193,12 +193,12 @@ async function onRecommendationClick() {
     return
   }
 
-  await loadRecommendations()
+  await loadRecommendations(hasRequested.value)
 }
 
-async function loadRecommendations() {
+async function loadRecommendations(forceRefresh = false) {
   showPreferenceModal.value = false
-  await recStore.requestRecommendations()
+  await recStore.requestRecommendations({ refresh: Boolean(forceRefresh) })
 }
 
 function goToPreferences() {
@@ -437,6 +437,12 @@ onBeforeUnmount(() => {
           >
             <BarChart3 :size="11" />
             {{ userTierLabel }}
+          </span>
+          <span
+            v-if="meta?.cache_hit"
+            class="inline-flex items-center gap-1 text-[10px] font-semibold rounded-full bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 text-emerald-700"
+          >
+            Phản hồi nhanh từ bộ nhớ đệm<template v-if="isAdmin && meta?.latency_ms !== undefined"> · {{ meta.latency_ms }}ms</template>
           </span>
           <span
             v-if="meta?.filter_summary?.removed_by_allergy > 0"

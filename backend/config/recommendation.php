@@ -180,4 +180,42 @@ return [
             ],
         ],
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Multi-Tier Caching (SPEC-08 / PERF-01)
+    |--------------------------------------------------------------------------
+    */
+    'cache' => [
+        'enabled' => (bool) env('RECOMMENDATION_CACHE_ENABLED', true),
+        'catalog_ttl' => (int) env('DRINK_CATALOG_CACHE_TTL', 900),
+        'vectors_ttl' => (int) env('DRINK_VECTORS_CACHE_TTL', 900),
+        'response_ttl' => (int) env('RECOMMENDATION_CACHE_TTL', 900),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Vector Search Index Abstraction (SPEC-08)
+    |--------------------------------------------------------------------------
+    */
+    'vector' => [
+        'driver' => env('VECTOR_DRIVER', 'php_redis'),
+        'qdrant' => [
+            'url' => env('QDRANT_URL', 'http://qdrant:6333'),
+            'api_key' => env('QDRANT_API_KEY', ''),
+            'collection' => env('QDRANT_COLLECTION', 'drinks'),
+            'timeout' => (int) env('QDRANT_TIMEOUT', 2),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Daily LLM Cost Guardrail (SPEC-08 / OBS-01)
+    |--------------------------------------------------------------------------
+    */
+    'budget' => [
+        'enabled' => (bool) env('OPENAI_BUDGET_GUARD_ENABLED', true),
+        'daily_limit_usd' => (float) env('OPENAI_DAILY_BUDGET_USD', 1.00),
+        'embedding_per_1m_usd' => (float) env('OPENAI_EMBEDDING_COST_PER_1M', 0.02),
+    ],
 ];

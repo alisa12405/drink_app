@@ -9,9 +9,11 @@ use App\Models\Drink;
 use App\Models\RecommendationLog;
 use App\Models\User;
 use App\Models\UserPreference;
+use App\Services\Cache\DrinkCatalogCacheService;
 use App\Services\DrinkAllergyFilterService;
 use App\Services\EmbeddingService;
 use App\Services\RecommendationService;
+use App\Services\Telemetry\LlmBudgetGuard;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -28,6 +30,8 @@ class AiBaristaService
         private readonly EmbeddingService $embeddingService,
         private readonly BaristaReranker $baristaReranker,
         private readonly DrinkAllergyFilterService $allergyFilterService,
+        private readonly DrinkCatalogCacheService $catalogCache,
+        private readonly LlmBudgetGuard $budgetGuard,
     ) {}
 
     /**
@@ -97,7 +101,7 @@ class AiBaristaService
             ];
         }
 
-        $allDrinks = Drink::query()->available()->orderBy('id')->get();
+        $allDrinks = $this->catalogCache->getAvailableDrinks();
         $preference = $user->preference()->first();
 
         $filtered = $this->constraintFilter->filter($allDrinks, $constraints, $preference);
@@ -163,24 +167,31 @@ class AiBaristaService
         $context['user_tier'] = $scored['user_tier'];
 
         $llmResult = null;
-        try {
-            $llmResult = $this->baristaReranker->rerank(
-                $query,
-                $candidates->all(),
-                $constraints,
-                $context,
-                $preference,
-                [
-                    'applied_profile_allergens' => $filtered['applied_profile_allergens'],
-                    'merged_allergens' => $filtered['merged_allergens'],
-                    'temperature_relaxed' => $filterSummary['temperature_relaxed'],
-                ],
-            );
-        } catch (Throwable $exception) {
-            Log::warning('AI Barista rerank failed; rule-based fallback used.', [
-                'exception' => $exception::class,
-                'candidate_count' => $candidates->count(),
-            ]);
+        $budgetGuarded = ! $this->budgetGuard->canSpend();
+        if (! $budgetGuarded) {
+            try {
+                $llmResult = $this->baristaReranker->rerank(
+                    $query,
+                    $candidates->all(),
+                    $constraints,
+                    $context,
+                    $preference,
+                    [
+                        'applied_profile_allergens' => $filtered['applied_profile_allergens'],
+                        'merged_allergens' => $filtered['merged_allergens'],
+                        'temperature_relaxed' => $filterSummary['temperature_relaxed'],
+                    ],
+                );
+            } catch (Throwable $exception) {
+                Log::warning('AI Barista rerank failed; rule-based fallback used.', [
+                    'exception' => $exception::class,
+                    'candidate_count' => $candidates->count(),
+                ]);
+            }
+
+            if ($llmResult !== null && is_numeric($llmResult['usage']['estimated_cost_usd'] ?? null)) {
+                $this->budgetGuard->recordCost((float) $llmResult['usage']['estimated_cost_usd'], 'barista_rerank');
+            }
         }
 
         $temperatureRelaxed = (bool) ($filterSummary['temperature_relaxed'] ?? false);
@@ -242,6 +253,7 @@ class AiBaristaService
                 'applied_profile_allergens' => $filtered['applied_profile_allergens'],
                 'strategy' => $strategy,
                 'fallback' => $isFallback,
+                'budget_guarded' => $budgetGuarded,
                 'user_tier' => $scored['user_tier'],
                 'weights' => $scored['weights'],
                 'context' => $context,

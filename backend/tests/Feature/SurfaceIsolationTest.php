@@ -49,6 +49,7 @@ class SurfaceIsolationTest extends TestCase
         $this->withToken($publicToken)->getJson('/api/admin/reports/recommendation-logs')->assertNotFound();
         $this->withToken($publicToken)->getJson('/api/admin/reports/recommendation-logs/1')->assertNotFound();
         $this->withToken($publicToken)->getJson('/api/admin/reports/export')->assertNotFound();
+        $this->withToken($publicToken)->getJson('/api/admin/system/health')->assertNotFound();
     }
 
     public function test_public_surface_allows_admin_ai_demo_mode_but_strips_order_and_notification_privileges(): void

@@ -141,6 +141,7 @@
 | GET | `/api/auth/me` | User | Lấy thông tin user hiện tại |
 | GET | `/api/drinks` | Public | Lấy menu món khả dụng (hỗ trợ query `category`) |
 | GET | `/api/drinks/{drink}` | Public | Chi tiết món uống |
+| GET | `/api/health` | Public | Health check nhẹ kèm header `X-Request-Id` |
 | GET | `/api/drinks/{drink}/image` | Public | Stream ảnh upload của món |
 | GET | `/api/toppings` | Public | Danh sách topping đang còn hàng |
 | GET | `/api/recommendation-context` | Public (throttle 60/m) | Lấy giờ, thời tiết và một gợi ý rule-based chung |
@@ -179,6 +180,7 @@
 | GET | `/api/admin/reports/recommendation-logs` | Admin | Nhật ký `recommendation_logs` phân trang kèm bộ lọc & masked email |
 | GET | `/api/admin/reports/recommendation-logs/{log}` | Admin | AI Pipeline Inspector chi tiết 4 giai đoạn cho 1 phiên gợi ý |
 | GET | `/api/admin/reports/export` | Admin | Xuất báo cáo kinh doanh CSV (UTF-8 BOM) |
+| GET | `/api/admin/system/health` | Admin | Giám sát sức khỏe hệ thống (DB, Redis, Queue, Vector Index, OpenAI/Weather circuit & LLM budget) |
 
 ### 2.4. Luồng xử lý gợi ý (Recommendation Flow — sequence)
 

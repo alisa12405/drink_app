@@ -173,7 +173,7 @@ export const useRecommendationStore = defineStore('recommendation', () => {
     )
   }
 
-  async function requestRecommendations() {
+  async function requestRecommendations({ refresh = false } = {}) {
     isLoading.value = true
     hasRequested.value = true
     errorMessage.value = ''
@@ -182,6 +182,7 @@ export const useRecommendationStore = defineStore('recommendation', () => {
       const params = {}
       if (occasion.value) params.occasion = occasion.value
       if (strategyOverride.value) params.strategy_override = strategyOverride.value
+      if (refresh) params.refresh = 1
       if (coordinates.value) {
         params.lat = coordinates.value.lat
         params.lon = coordinates.value.lon

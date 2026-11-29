@@ -59,6 +59,17 @@ x-backend-environment: &backend-environment
   MENU_DEFAULT_SIZE_S: ${MENU_DEFAULT_SIZE_S:-0}
   MENU_DEFAULT_SIZE_M: ${MENU_DEFAULT_SIZE_M:-5000}
   MENU_DEFAULT_SIZE_L: ${MENU_DEFAULT_SIZE_L:-10000}
+  RECOMMENDATION_CACHE_ENABLED: ${RECOMMENDATION_CACHE_ENABLED:-true}
+  DRINK_CATALOG_CACHE_TTL: ${DRINK_CATALOG_CACHE_TTL:-900}
+  DRINK_VECTORS_CACHE_TTL: ${DRINK_VECTORS_CACHE_TTL:-900}
+  RECOMMENDATION_CACHE_TTL: ${RECOMMENDATION_CACHE_TTL:-900}
+  VECTOR_DRIVER: ${VECTOR_DRIVER:-php_redis}
+  QDRANT_URL: ${QDRANT_URL:-http://qdrant:6333}
+  QDRANT_API_KEY: ${QDRANT_API_KEY:-}
+  QDRANT_COLLECTION: ${QDRANT_COLLECTION:-drinks}
+  QDRANT_TIMEOUT: ${QDRANT_TIMEOUT:-2}
+  OPENAI_BUDGET_GUARD_ENABLED: ${OPENAI_BUDGET_GUARD_ENABLED:-true}
+  OPENAI_DAILY_BUDGET_USD: ${OPENAI_DAILY_BUDGET_USD:-1.00}
 
 services:
   app:
@@ -313,10 +324,21 @@ services:
     networks:
       - drink-app-network
 
+  qdrant:
+    image: qdrant/qdrant:v1.13.4
+    container_name: drink-app-qdrant
+    profiles: ["vector-db"]
+    restart: unless-stopped
+    volumes:
+      - drink-app-qdrant:/qdrant/storage
+    networks:
+      - drink-app-network
+
 volumes:
   drink-app-db-data:
   drink-app-redis-data:
   drink-app-storage:
+  drink-app-qdrant:
 
 networks:
   drink-app-network:

@@ -34,7 +34,7 @@ class RecommendationController extends Controller
         ]);
     }
 
-    public function index(GetRecommendationRequest $request): AnonymousResourceCollection
+    public function index(GetRecommendationRequest $request): JsonResponse
     {
         $validated = $request->validated();
         $result = $this->recommendationService->recommend(
@@ -43,10 +43,15 @@ class RecommendationController extends Controller
             isset($validated['lon']) ? (float) $validated['lon'] : null,
             $validated['occasion'] ?? null,
             $validated['strategy_override'] ?? null,
+            $request->boolean('refresh'),
         );
 
+        $cacheHit = (bool) ($result['meta']['cache_hit'] ?? false);
+
         return RecommendationResource::collection($result['recommendations'])
-            ->additional(['meta' => $result['meta']]);
+            ->additional(['meta' => $result['meta']])
+            ->response()
+            ->header('X-Cache', $cacheHit ? 'HIT' : 'MISS');
     }
 
     public function ask(AskBaristaRequest $request): AnonymousResourceCollection

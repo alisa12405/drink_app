@@ -215,6 +215,7 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 
 | Method | Route | Auth | Ghi chú |
 |---|---|---|---|
+| GET | `/api/health` | Public | Health check nhẹ kèm header UUID `X-Request-Id` |
 | POST | `/api/auth/register` | Public | name/email/password/password_confirmation |
 | POST | `/api/auth/login` | Public | email/password |
 | POST | `/api/auth/logout` | User | xóa toàn bộ token user |
@@ -268,6 +269,7 @@ Response Resource thường bọc payload trong `{ "data": ... }`; lỗi validat
 | GET | `/api/admin/reports/recommendation-logs` | danh sách phân trang `recommendation_logs` có filter & `masked_email` |
 | GET | `/api/admin/reports/recommendation-logs/{log}` | AI Pipeline Inspector 4 giai đoạn + `rank_delta` + phễu pre-filter |
 | GET | `/api/admin/reports/export` | tải CSV UTF-8 BOM cho Excel |
+| GET | `/api/admin/system/health` | giám sát DB, Redis, Queue, Vector Index, circuit breaker & ngân sách LLM trong ngày |
 | GET | `/api/admin/users` | optional search/role/status; phân trang 15 |
 | PUT | `/api/admin/users/{user}` | sửa name/email/role/is_active; không xóa cứng, không tự khóa admin cuối |
 
@@ -343,10 +345,11 @@ Biến môi trường OpenAI/Weather đã được khai báo trong root/backend 
 - 2026-11-28: hoàn thành SPEC-06 (Size `S` +0đ / `M` +5.000đ / `L` +10.000đ mặc định & cấu hình `size_options` từng món, `toppings` CRUD + `ToppingSeeder` 8 topping đồng bộ `AllergenTag`, `OrderPricingService` tính giá 100% ở backend + snapshot, chống đặt trùng `Idempotency-Key`, thanh toán **SePay VietQR** (`qr.sepay.vn`) + Webhook `Authorization: Apikey` + nút giả lập Admin Sandbox + xác nhận thu tiền mặt + `orders:expire-unpaid` chạy mỗi 5 phút qua container `scheduler`). Full PHPUnit trên image sạch `drink-app-app:latest` **163 test / 1,665 assertion pass**; Laravel Pint 43/43 file PHP thay đổi pass; `docker compose build site admin-site` + audit bundle sạch (`CLEAN_PUBLIC_BUNDLE`); stack 12 container hoạt động healthy, MySQL đã chạy migration + `ToppingSeeder --force` (8 topping).
 
 - 2026-11-29: hoàn thành SPEC-07 (BI Dashboard với `chart.js` + `vue-chartjs` lazy-loaded trên Cổng Quản trị Local + AI Pipeline Inspector 4 giai đoạn + ẩn email `abc***@domain` + tối ưu bỏ N+1 trong `recommendationEffectiveness` + xuất CSV UTF-8 BOM). Full PHPUnit trên image sạch `drink-app-app:latest` **170 test / 1,801 assertion pass**; Laravel Pint `--test` 7/7 file pass; `docker compose build site admin-site` (`oxlint` 0 warnings/errors trên 58 file + `eslint` + `vite build`) pass; `CLEAN_PUBLIC_BUNDLE` sạch 100% trên `site` & `AdminReportsView` tách chunk riêng trên `admin-site`; 12/12 container hoạt động và live HTTP smoke test pass trên cả 2 surface.
+- 2026-11-29: hoàn thành SPEC-08 (`VectorIndexInterface` với `RedisNormalizedVectorIndex` + optional `QdrantVectorIndex` & profile `vector-db`, cache 2 tầng `DrinkCatalogCacheService` + `RecommendationCacheService` TTL 15 phút + `?refresh=1` + `DrinkObserver` invalidation, `AssignRequestId` middleware, `ExternalCallLogger`, `LlmBudgetGuard`, `GET /api/health` + `GET /api/admin/system/health`, `SystemHealthPanel.vue` & benchmark `recommendations:benchmark-vector`: 50 món `8.78 -> 0.73 ms` (`11.96x`), 1.000 món `165.93 -> 14.71 ms` (`11.28x`), 10.000 món `1.668.31 -> 156.37 ms` (`10.67x`)). Full PHPUnit trên image sạch `drink-app-app:latest` **181 test / 1,911 assertion pass**; Laravel Pint `--test` 32/32 file pass; `docker compose build site admin-site` + `CLEAN_PUBLIC_BUNDLE` pass; 12/12 container hoạt động healthy và live HTTP smoke check pass trên cả 2 surface.
 
 ## 10. Test map hiện có
 
-Backend hiện có **170 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, OrderPricing, OrderIdempotency, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation, TableAndTracking, RealtimeBroadcast, ToppingManagement, PaymentWebhook, ExpireUnpaidOrders và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
+Backend hiện có **181 test methods** chạy pass (bao gồm feature tests cho Auth, Drink, Preference, Order, OrderPricing, OrderIdempotency, AdminOrder, Rating, Report, Recommendation, AiBarista, Notification, AdminUser, EmbeddingJob, SurfaceIsolation, TableAndTracking, RealtimeBroadcast, ToppingManagement, PaymentWebhook, ExpireUnpaidOrders, VectorIndex, RecommendationCache, LlmBudgetGuard, ObservabilityHealth và unit tests cho Embedding/Weather/DrinkAllergyFilter/BaristaConstraintExtractor/BaristaConstraintFilter).
 
 | Test file | Bao phủ |
 |---|---|
@@ -369,6 +372,10 @@ Backend hiện có **170 test methods** chạy pass (bao gồm feature tests cho
 | `OrderIdempotencyTest.php` | chống đặt trùng qua `Idempotency-Key`, ownership conflict `409` và key quá dài `422` |
 | `PaymentWebhookTest.php` | SePay PG SDK (`sepay/sepay-pg` checkout, IPN `X-Secret-Key`, `verify-payment`) + VietQR (`Authorization: Apikey`, `transferType: in`, regex code, lệch tiền `422`, idempotent replay), Admin simulator, `markCashPaid` và KDS gating |
 | `ExpireUnpaidOrdersTest.php` | command `orders:expire-unpaid` tự huỷ đơn online quá 15 phút |
+| `VectorIndexTest.php` | dot-product L2-normalized (`RedisNormalizedVectorIndex`), fallback `QdrantVectorIndex` và invalidation qua `DrinkObserver` |
+| `RecommendationCacheTest.php` | HIT/MISS cache 2 tầng, header `X-Cache`, `?refresh=1` và vô hiệu hóa cache khi đổi preference/rating/món |
+| `LlmBudgetGuardTest.php` | chặn gọi OpenAI re-rank & tự hạ cấp `hybrid` khi chạm ngưỡng `OPENAI_DAILY_BUDGET_USD` |
+| `ObservabilityHealthTest.php` | header `X-Request-Id` trên `/api/*`, `GET /api/health` public và `GET /api/admin/system/health` cho admin |
 | `Unit/Services/EmbeddingServiceTest.php` | cosine edge cases, response hợp lệ và malformed |
 | `Unit/Services/WeatherServiceTest.php` | normalize/cache và provider failure fallback |
 | `Unit/Services/DrinkAllergyFilterServiceTest.php` | suy luận `AllergenTag` (gồm ngoại lệ sữa yến mạch/đậu đỏ), lọc cứng theo tag + ghi chú tiếng Việt và không nới lỏng |
@@ -381,6 +388,8 @@ Khoảng trống test lớn nhất:
 ## 11. Task tracker
 
 ### 11.1 Đã hoàn thành trong code
+
+- [x] **SPEC-08 — Tối ưu Hiệu năng, Chiến lược Mở rộng Vector (Caching / Vector DB) & Observability cho LLM**: triển khai `VectorIndexInterface` với driver mặc định `RedisNormalizedVectorIndex` (`VECTOR_DRIVER=php_redis`, dot-product unit vector trên Redis) và optional `QdrantVectorIndex` (`VECTOR_DRIVER=qdrant` kèm fallback Redis, `qdrant` service dưới `profiles: ["vector-db"]` để giữ production 12 container); bổ sung cache 2 tầng (`DrinkCatalogCacheService` tách `description_embedding` khỏi menu + `RecommendationCacheService` TTL 15 phút theo context/preference/rating/menu version, `?refresh=1` & `X-Cache: HIT|MISS`) kèm `DrinkObserver` tự invalidation; thêm `AssignRequestId` middleware (`X-Request-Id`), `ExternalCallLogger` (không lộ secret/PII), `LlmBudgetGuard` (`OPENAI_DAILY_BUDGET_USD=1.00`), `GET /api/health`, `GET /api/admin/system/health`, `SystemHealthPanel.vue` ở Admin Tab 2, badge cache & nút làm mới trên `RecommendationBanner.vue`, và command `recommendations:benchmark-vector`. Bằng chứng: `doc/specs/SPEC-08_scalability-caching-and-observability.md`, `VectorIndexTest`, `RecommendationCacheTest`, `LlmBudgetGuardTest`, `ObservabilityHealthTest`, `SurfaceIsolationTest`, PHPUnit **181 test / 1,911 assertion pass**, Pint **32/32 pass**, benchmark vector đạt tăng tốc **10.67x–11.96x** (tối đa 10.000 món), `docker compose build site admin-site` + `CLEAN_PUBLIC_BUNDLE` pass, live HTTP smoke check pass ngày 2026-11-29.
 
 - [x] **SPEC-07 — Dashboard Phân tích Trực quan (BI Charts) & Trình soi Hộp đen AI (AI Pipeline Inspector)**: tách `BusinessReportService` & `AiAnalyticsReportService` (loại bỏ N+1 trong `recommendationEffectiveness` còn 2 query, chuẩn hóa `ReportFilterRequest` & `RecommendationLogsFilterRequest`), thêm 6 endpoint `/api/admin/reports/{overview,peak-hours,weather-correlation,recommendation-logs,recommendation-logs/{log},export}` (tương thích cả MySQL 8 & SQLite test, xuất CSV UTF-8 BOM, ẩn email `abc***@domain`); frontend cài `chart.js` + `vue-chartjs` (tree-shaken, lazy-loaded riêng trong `AdminReportsView` trên `APP_SURFACE=admin`, hỗ trợ alias `/admin/ai-inspector`), nâng cấp `AdminReportsView.vue` thành 3 tab (*Doanh thu & Kinh doanh* với 4 KPI PoP + Combo Line/Bar + Peak Hours 24h/4 ca + Weather Correlation Stacked Bar + Best Sellers không emoji; *Hiệu quả AI & A/B* với Horizontal Funnel + Grouped Bar + Position Bar; *AI Pipeline Inspector* với bộ lọc, nút gạt *"Ẩn email khách"* mặc định Bật và Modal soi 4 giai đoạn Pipeline kèm `score_breakdown` & LLM Re-rank Diff). Bằng chứng: `doc/specs/SPEC-07_bi-dashboard-and-ai-pipeline-inspector.md`, `ReportTest`, `SurfaceIsolationTest`, PHPUnit **170 test / 1,801 assertion pass**, Pint 7/7 pass, `docker compose build site admin-site` + `CLEAN_PUBLIC_BUNDLE` pass, live HTTP smoke check pass ngày 2026-11-29.
 
@@ -484,8 +493,8 @@ Khoảng trống test lớn nhất:
 - [ ] **AUTH-02 — Chốt chiến lược token/session**: hiện login/logout xóa toàn bộ token của user; quyết định single-device hay multi-device và sửa tests/docs.
 - [x] **MEDIA-01 — Ảnh món upload**: Admin tải JPG/PNG/WebP tối đa 5 MB, file lưu trong `backend/storage/app/public/drinks`, thay ảnh dọn file cũ, Resource trả endpoint stream public và UI có preview. Bằng chứng: migration `image_path`, upload request/controller/routes, `AdminMenuView`, `DrinkTest`.
 - [ ] **UI-02 — Self-host hoặc fallback font**: Google Fonts là network dependency; bảo đảm UI vẫn ổn offline/Docker demo.
-- [ ] **OBS-01 — Logging/monitoring tích hợp ngoài**: log request id/provider latency/fallback/queue failure mà không lộ dữ liệu nhạy cảm.
-- [ ] **PERF-01 — Cache menu/weather/recommendation có invalidation**: menu đã có Pinia + `localStorage` stale-while-revalidate 5 phút, preload từ màn auth, refresh sau CRUD admin và cache ảnh Nginx 7 ngày (2026-10-01); còn cache weather/recommendation và automated test cache key/TTL trước khi đánh dấu hoàn tất.
+- [x] **OBS-01 — Logging/monitoring tích hợp ngoài**: hoàn thành cùng **SPEC-08** (`AssignRequestId` gắn `X-Request-Id`, `ExternalCallLogger` log provider latency/fallback/status không lộ secret/PII, `LlmBudgetGuard` cảnh báo & hạ cấp khi vượt ngưỡng ngày, endpoint `GET /api/health`, `GET /api/admin/system/health` & `SystemHealthPanel.vue`; `ObservabilityHealthTest` & `LlmBudgetGuardTest` pass).
+- [x] **PERF-01 — Cache menu/weather/recommendation có invalidation**: hoàn thành cùng **SPEC-08** (`DrinkCatalogCacheService` + `RecommendationCacheService` TTL 15 phút + `DrinkObserver` invalidation tự động + `?refresh=1` + `RedisNormalizedVectorIndex`; `VectorIndexTest` & `RecommendationCacheTest` pass).
 
 ## 12. Các lệch/rủi ro đã biết
 

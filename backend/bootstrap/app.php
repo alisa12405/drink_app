@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AssignRequestId;
 use App\Http\Middleware\AuthenticateSanctumIfPresent;
 use App\Http\Middleware\EnsureSurfaceAllowsRoute;
 use App\Http\Middleware\EnsureTokenMatchesSurface;
@@ -24,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo(null);
+        $middleware->api(prepend: [
+            AssignRequestId::class,
+        ]);
 
         $middleware->alias([
             'auth.optional' => AuthenticateSanctumIfPresent::class,

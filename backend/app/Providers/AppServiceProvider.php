@@ -2,7 +2,12 @@
 
 namespace App\Providers;
 
+use App\Contracts\VectorIndexInterface;
 use App\Enums\UserRole;
+use App\Models\Drink;
+use App\Observers\DrinkObserver;
+use App\Services\Vector\QdrantVectorIndex;
+use App\Services\Vector\RedisNormalizedVectorIndex;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -15,7 +20,15 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(VectorIndexInterface::class, function ($app): VectorIndexInterface {
+            $driver = strtolower((string) config('recommendation.vector.driver', 'php_redis'));
+
+            if ($driver === 'qdrant') {
+                return $app->make(QdrantVectorIndex::class);
+            }
+
+            return $app->make(RedisNormalizedVectorIndex::class);
+        });
     }
 
     /**
@@ -23,6 +36,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Drink::observe(DrinkObserver::class);
+
         RateLimiter::for('recommendations', function (Request $request) {
             if ($request->user()?->role === UserRole::Admin) {
                 return Limit::none();

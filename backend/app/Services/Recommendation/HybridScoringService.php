@@ -2,6 +2,7 @@
 
 namespace App\Services\Recommendation;
 
+use App\Contracts\VectorIndexInterface;
 use App\Enums\OrderStatus;
 use App\Models\Drink;
 use App\Models\Order;
@@ -20,6 +21,7 @@ class HybridScoringService
         private readonly CollaborativeSignalService $collaborativeService,
         private readonly ContextPopularityService $contextPopularityService,
         private readonly DrinkAllergyFilterService $allergyFilterService,
+        private readonly VectorIndexInterface $vectorIndex,
     ) {}
 
     public function resolveUserTier(?UserPreference $preference, int $doneOrderCount, int $ratingCount): string
@@ -61,13 +63,20 @@ class HybridScoringService
         $shared = $this->collectScoringContext($user, $preference, $drinks, $context, 'recommendation.weights');
         $profileVector = $preference?->profile_embedding ?? [];
         $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
+        $semanticScores = $hasSemanticRanking
+            ? $this->vectorIndex->scoreCandidates(
+                $profileVector,
+                $drinks->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all(),
+                $this->extractFallbackVectors($drinks),
+            )
+            : [];
 
         $candidates = $this->buildScoredCandidates(
             $drinks,
             $shared,
-            function (Drink $drink) use ($profileVector, $tasteTags, $hasSemanticRanking): float {
+            function (Drink $drink) use ($semanticScores, $tasteTags, $hasSemanticRanking): float {
                 return $hasSemanticRanking
-                    ? max(0.0, $this->embeddingService->cosineSimilarity($profileVector, $drink->description_embedding ?? []))
+                    ? (float) ($semanticScores[$drink->id] ?? 0.0)
                     : $this->tagOverlapScore($tasteTags, $drink->tags ?? []);
             },
         );
@@ -105,14 +114,20 @@ class HybridScoringService
         $queryTokens = $this->tokenizeVietnamese($semanticQuery);
         $tasteTags = array_values(array_filter($preference?->taste_tags ?? []));
         $vectorDim = is_array($blendedQueryVector) ? count($blendedQueryVector) : 0;
+        $semanticScores = ($vectorDim > 0 && is_array($blendedQueryVector))
+            ? $this->vectorIndex->scoreCandidates(
+                $blendedQueryVector,
+                $drinks->pluck('id')->map(static fn ($id): int => (int) $id)->values()->all(),
+                $this->extractFallbackVectors($drinks),
+            )
+            : [];
 
         $candidates = $this->buildScoredCandidates(
             $drinks,
             $shared,
-            function (Drink $drink) use ($blendedQueryVector, $vectorDim, $queryTokens, $tasteTags): float {
-                $drinkVec = $drink->description_embedding ?? [];
-                if ($vectorDim > 0 && is_array($drinkVec) && count($drinkVec) === $vectorDim) {
-                    return max(0.0, $this->embeddingService->cosineSimilarity($blendedQueryVector, $drinkVec));
+            function (Drink $drink) use ($semanticScores, $queryTokens, $tasteTags): float {
+                if (array_key_exists((int) $drink->id, $semanticScores)) {
+                    return (float) $semanticScores[(int) $drink->id];
                 }
 
                 return $this->queryKeywordScore($drink, $queryTokens, $tasteTags);
@@ -419,5 +434,22 @@ class HybridScoringService
             2 => (float) config('recommendation.penalties.two_star', 0.20),
             default => 0.0,
         };
+    }
+
+    /**
+     * @param  Collection<int, Drink>  $drinks
+     * @return array<int, float[]>
+     */
+    private function extractFallbackVectors(Collection $drinks): array
+    {
+        $vectors = [];
+        foreach ($drinks as $drink) {
+            $vec = $drink->description_embedding;
+            if (is_array($vec) && $vec !== []) {
+                $vectors[(int) $drink->id] = $vec;
+            }
+        }
+
+        return $vectors;
     }
 }

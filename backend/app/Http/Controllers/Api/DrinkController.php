@@ -9,6 +9,7 @@ use App\Http\Requests\Drink\UploadDrinkImageRequest;
 use App\Http\Resources\DrinkResource;
 use App\Jobs\UpdateDrinkEmbeddingJob;
 use App\Models\Drink;
+use App\Services\Cache\DrinkCatalogCacheService;
 use App\Services\Recommendation\CollaborativeSignalService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,18 +20,13 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class DrinkController extends Controller
 {
-    public function index(Request $request): AnonymousResourceCollection
+    public function index(Request $request, DrinkCatalogCacheService $catalogCache): AnonymousResourceCollection
     {
-        $drinks = Drink::query()
-            ->available()
-            ->when(
-                $request->filled('category'),
-                fn ($query) => $query->where('category', $request->string('category')->toString()),
-            )
-            ->orderBy('name')
-            ->get();
+        $category = $request->filled('category')
+            ? $request->string('category')->toString()
+            : null;
 
-        return DrinkResource::collection($drinks);
+        return DrinkResource::collection($catalogCache->getAvailableDrinksByCategory($category));
     }
 
     public function show(Drink $drink): DrinkResource
@@ -61,12 +57,12 @@ class DrinkController extends Controller
                 fn ($query) => $query->where('category', $request->string('category')->toString()),
             )
             ->orderBy('name')
-            ->get();
+            ->get(DrinkCatalogCacheService::CATALOG_COLUMNS);
 
-        $allDrinks = Drink::query()->get(['id', 'description_embedding']);
-        $total = $allDrinks->count();
-        $embedded = $allDrinks
-            ->filter(static fn (Drink $drink): bool => is_array($drink->description_embedding) && $drink->description_embedding !== [])
+        $total = Drink::query()->count();
+        $embedded = Drink::query()
+            ->whereNotNull('description_embedding')
+            ->where('description_embedding', '!=', '[]')
             ->count();
 
         return DrinkResource::collection($drinks)->additional([

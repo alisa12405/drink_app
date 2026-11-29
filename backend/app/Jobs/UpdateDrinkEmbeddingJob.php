@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Contracts\VectorIndexInterface;
 use App\Models\Drink;
+use App\Services\Cache\DrinkCatalogCacheService;
 use App\Services\EmbeddingService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -30,8 +32,11 @@ class UpdateDrinkEmbeddingJob implements ShouldQueue
         return [10, 60, 300];
     }
 
-    public function handle(EmbeddingService $embeddingService): void
-    {
+    public function handle(
+        EmbeddingService $embeddingService,
+        ?VectorIndexInterface $vectorIndex = null,
+        ?DrinkCatalogCacheService $catalogCache = null,
+    ): void {
         $drink = Drink::query()->find($this->drink->getKey());
         if ($drink === null) {
             return;
@@ -55,6 +60,8 @@ class UpdateDrinkEmbeddingJob implements ShouldQueue
         }
 
         $current->updateQuietly(['description_embedding' => $vector]);
+        ($vectorIndex ?? app(VectorIndexInterface::class))->upsertDrink($current);
+        ($catalogCache ?? app(DrinkCatalogCacheService::class))->invalidateVectorsOnly();
     }
 
     public function failed(?Throwable $exception): void

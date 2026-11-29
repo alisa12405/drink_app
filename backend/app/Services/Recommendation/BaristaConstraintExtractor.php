@@ -4,9 +4,11 @@ namespace App\Services\Recommendation;
 
 use App\Enums\AllergenTag;
 use App\Services\DrinkAllergyFilterService;
+use App\Services\Telemetry\ExternalCallLogger;
+use App\Services\Telemetry\LlmBudgetGuard;
+use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 
@@ -16,6 +18,8 @@ class BaristaConstraintExtractor
 
     public function __construct(
         private readonly DrinkAllergyFilterService $allergyFilterService,
+        private readonly ExternalCallLogger $callLogger,
+        private readonly LlmBudgetGuard $budgetGuard,
     ) {}
 
     /**
@@ -47,14 +51,30 @@ class BaristaConstraintExtractor
         $cleanQuery = $this->normalizeWhitespace($query);
         $key = (string) config('services.openai.key');
 
-        if ($key !== '' && Cache::get(self::CIRCUIT_CACHE_KEY) !== true) {
+        if ($key !== '' && Cache::get(self::CIRCUIT_CACHE_KEY) !== true && $this->budgetGuard->canSpend()) {
+            $startedAt = hrtime(true);
+
             try {
-                return $this->extractWithLlm($cleanQuery, $context, $key);
+                $result = $this->extractWithLlm($cleanQuery, $context, $key);
+                $this->callLogger->logSuccess('openai', 'barista_extract', 200, (int) ($result['usage']['llm_latency_ms'] ?? 0), [
+                    'tokens_in' => $result['usage']['prompt_tokens'] ?? null,
+                    'tokens_out' => $result['usage']['completion_tokens'] ?? null,
+                    'estimated_cost_usd' => $result['usage']['estimated_cost_usd'] ?? null,
+                ]);
+                if (is_numeric($result['usage']['estimated_cost_usd'] ?? null)) {
+                    $this->budgetGuard->recordCost((float) $result['usage']['estimated_cost_usd'], 'barista_extract');
+                }
+
+                return $result;
             } catch (Throwable $exception) {
                 Cache::put(self::CIRCUIT_CACHE_KEY, true, 120);
-                Log::warning('AI Barista constraint extractor failed; rule-based fallback used.', [
-                    'exception' => $exception::class,
-                ]);
+                $this->callLogger->logFailure(
+                    'openai',
+                    'barista_extract',
+                    $exception instanceof RequestException ? $exception->response->status() : null,
+                    max(0, (int) round((hrtime(true) - $startedAt) / 1_000_000)),
+                    $exception,
+                );
             }
         }
 

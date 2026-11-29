@@ -2,16 +2,24 @@
 
 namespace App\Services;
 
+use App\Services\Telemetry\ExternalCallLogger;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class WeatherService
 {
+    private readonly ExternalCallLogger $callLogger;
+
+    public function __construct(
+        ?ExternalCallLogger $callLogger = null,
+    ) {
+        $this->callLogger = $callLogger ?? app(ExternalCallLogger::class);
+    }
+
     /**
      * @return array{weather: string, temperature: float, provider: string}|null
      */
@@ -35,18 +43,26 @@ class WeatherService
             $weather = $this->fetch($provider, $lat, $lon);
             if ($weather !== null) {
                 Cache::put($cacheKey, $weather, (int) config('services.weather.cache_ttl', 1800));
+                $this->callLogger->logSuccess(
+                    $provider,
+                    'weather',
+                    200,
+                    (int) round((microtime(true) - $startedAt) * 1000),
+                );
             }
 
             return $weather;
         } catch (Throwable $exception) {
             Cache::put($cacheKey, ['unavailable' => true], 300);
-            Log::warning('Weather provider request failed.', [
-                'provider' => $provider,
-                'status' => $exception instanceof RequestException ? $exception->response->status() : null,
-                'latency_ms' => (int) round((microtime(true) - $startedAt) * 1000),
-                'coordinate_bucket' => sprintf('%.2f,%.2f', $lat, $lon),
-                'exception' => $exception::class,
-            ]);
+            $this->callLogger->logFailure(
+                $provider,
+                'weather',
+                $exception instanceof RequestException ? $exception->response->status() : null,
+                (int) round((microtime(true) - $startedAt) * 1000),
+                $exception,
+                fallbackUsed: true,
+                extra: ['coordinate_bucket' => sprintf('%.2f,%.2f', $lat, $lon)],
+            );
 
             return null;
         }

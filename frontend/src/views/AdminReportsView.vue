@@ -30,6 +30,7 @@ import RevenueTrendChart from '@/components/reports/RevenueTrendChart.vue'
 import PeakHoursChart from '@/components/reports/PeakHoursChart.vue'
 import WeatherCorrelationChart from '@/components/reports/WeatherCorrelationChart.vue'
 import AbStrategyCharts from '@/components/reports/AbStrategyCharts.vue'
+import SystemHealthPanel from '@/components/reports/SystemHealthPanel.vue'
 import AiPipelineInspectorTab from '@/components/reports/AiPipelineInspectorTab.vue'
 import AiPipelineInspectorModal from '@/components/reports/AiPipelineInspectorModal.vue'
 import { formatVnd, strategyTitle, variantTitle } from '@/components/reports/chartSetup'
@@ -754,6 +755,8 @@ function formatCostUsd(value) {
           :conversion-by-position="effectiveness.conversion_by_position"
           :loading="abLoading || effectivenessLoading"
         />
+
+        <SystemHealthPanel />
 
         <!-- A/B Strategy Detail Table -->
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs flex flex-col gap-4">
