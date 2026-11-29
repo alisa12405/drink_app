@@ -1,7 +1,7 @@
 <script setup>
-import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { MapPin, PackageOpen, Radio, Star } from 'lucide-vue-next'
+import { ChevronLeft, ChevronRight, MapPin, PackageOpen, Radio, Star } from 'lucide-vue-next'
 import { ordersApi, ratingsApi } from '@/services/api'
 import { getEcho } from '@/services/echo'
 import { useAuthStore } from '@/stores/auth'
@@ -23,6 +23,12 @@ const router = useRouter()
 const auth = useAuthStore()
 
 const orders = ref([])
+const meta = reactive({
+  current_page: 1,
+  last_page: 1,
+  total: 0,
+})
+const ratingsLoaded = ref(false)
 const isLoading = ref(true)
 const errorMessage = ref('')
 const cancellingId = ref(null)
@@ -38,15 +44,34 @@ function ratingKey(orderId, drinkId) {
   return `${orderId}:${drinkId}`
 }
 
-async function loadOrders() {
+async function loadOrders(page = 1, { reloadRatings = false } = {}) {
   isLoading.value = true
+  errorMessage.value = ''
   try {
-    const [ordersRes, ratingsRes] = await Promise.all([ordersApi.history(), ratingsApi.list()])
-    orders.value = ordersRes.data.data ?? []
+    const shouldFetchRatings = !ratingsLoaded.value || reloadRatings
+    const [ordersRes, ratingsRes] = await Promise.all([
+      ordersApi.history({ page }),
+      shouldFetchRatings ? ratingsApi.list() : Promise.resolve(null),
+    ])
 
-    for (const key of Object.keys(ratingsByKey)) delete ratingsByKey[key]
-    for (const rating of ratingsRes.data.data ?? []) {
-      ratingsByKey[ratingKey(rating.order_id, rating.drink_id)] = rating
+    orders.value = ordersRes.data.data ?? []
+    const lastPage = ordersRes.data.meta?.last_page ?? 1
+    if (orders.value.length === 0 && page > 1 && lastPage >= 1 && lastPage < page) {
+      return await loadOrders(lastPage, { reloadRatings: false })
+    }
+
+    Object.assign(meta, {
+      current_page: ordersRes.data.meta?.current_page ?? page,
+      last_page: lastPage,
+      total: ordersRes.data.meta?.total ?? orders.value.length,
+    })
+
+    if (ratingsRes) {
+      for (const key of Object.keys(ratingsByKey)) delete ratingsByKey[key]
+      for (const rating of ratingsRes.data.data ?? []) {
+        ratingsByKey[ratingKey(rating.order_id, rating.drink_id)] = rating
+      }
+      ratingsLoaded.value = true
     }
   } catch {
     errorMessage.value = 'Không tải được lịch sử đơn hàng.'
@@ -55,8 +80,38 @@ async function loadOrders() {
   }
 }
 
+const canGoPrev = computed(() => meta.current_page > 1)
+const canGoNext = computed(() => meta.current_page < meta.last_page)
+
+const visiblePages = computed(() => {
+  const totalPages = Math.max(1, Number(meta.last_page) || 1)
+  const current = Math.min(totalPages, Math.max(1, Number(meta.current_page) || 1))
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1)
+  }
+
+  const pages = [1]
+  const start = Math.max(2, current - 1)
+  const end = Math.min(totalPages - 1, current + 1)
+
+  if (start > 2) pages.push('…')
+  for (let p = start; p <= end; p += 1) pages.push(p)
+  if (end < totalPages - 1) pages.push('…')
+  pages.push(totalPages)
+
+  return pages
+})
+
+function goToPage(page) {
+  const target = Number(page)
+  if (!Number.isFinite(target) || target < 1 || target > meta.last_page || target === meta.current_page) {
+    return
+  }
+  void loadOrders(target)
+}
+
 onMounted(() => {
-  void loadOrders()
+  void loadOrders(1, { reloadRatings: true })
   const echo = getEcho()
   const userId = auth.user?.id
   if (echo && userId) {
@@ -98,7 +153,7 @@ async function cancelOrder(order) {
   cancellingId.value = order.id
   try {
     await ordersApi.cancel(order.id)
-    await loadOrders()
+    await loadOrders(meta.current_page)
   } catch (error) {
     errorMessage.value = error.response?.data?.message || 'Không thể huỷ đơn hàng.'
   } finally {
@@ -311,6 +366,61 @@ async function submitRating(orderId, drinkId) {
             </div>
           </div>
         </BaseCard>
+
+        <nav
+          v-if="meta.last_page > 1"
+          class="flex items-center justify-between gap-3 pt-2 flex-wrap"
+          aria-label="Phân trang lịch sử đơn hàng"
+        >
+          <p class="text-xs text-muted-foreground">
+            Trang <span class="font-semibold text-foreground">{{ meta.current_page }}</span> /
+            <span class="font-semibold text-foreground">{{ meta.last_page }}</span>
+            · Tổng <span class="font-semibold text-foreground">{{ meta.total }}</span> đơn
+          </p>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <BaseButton
+              :full-width="false"
+              variant="secondary"
+              :disabled="!canGoPrev || isLoading"
+              data-testid="pagination-prev"
+              @click="goToPage(meta.current_page - 1)"
+            >
+              <ChevronLeft :size="15" />
+              Trước
+            </BaseButton>
+
+            <template v-for="(pageItem, idx) in visiblePages" :key="`p-${idx}-${pageItem}`">
+              <span v-if="pageItem === '…'" class="px-2 text-xs text-muted-foreground">…</span>
+              <button
+                v-else
+                type="button"
+                class="min-w-9 h-9 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer"
+                :class="
+                  pageItem === meta.current_page
+                    ? 'bg-primary text-primary-foreground border-primary shadow-2xs'
+                    : 'bg-card text-foreground border-border hover:bg-secondary'
+                "
+                :aria-current="pageItem === meta.current_page ? 'page' : undefined"
+                :disabled="isLoading"
+                @click="goToPage(pageItem)"
+              >
+                {{ pageItem }}
+              </button>
+            </template>
+
+            <BaseButton
+              :full-width="false"
+              variant="secondary"
+              :disabled="!canGoNext || isLoading"
+              data-testid="pagination-next"
+              @click="goToPage(meta.current_page + 1)"
+            >
+              Sau
+              <ChevronRight :size="15" />
+            </BaseButton>
+          </div>
+        </nav>
       </div>
     </div>
   </div>

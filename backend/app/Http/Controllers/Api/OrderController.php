@@ -10,6 +10,7 @@ use App\Enums\PaymentStatus;
 use App\Events\OrderCreated;
 use App\Events\OrderStatusUpdated;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Order\AdminOrderIndexRequest;
 use App\Http\Requests\Order\StoreOrderRequest;
 use App\Http\Requests\Order\UpdateOrderStatusRequest;
 use App\Http\Resources\OrderResource;
@@ -310,17 +311,19 @@ class OrderController extends Controller
     /**
      * UC-09: Admin xem toàn bộ đơn hàng — lọc theo trạng thái/khách hàng.
      */
-    public function adminIndex(Request $request): AnonymousResourceCollection
+    public function adminIndex(AdminOrderIndexRequest $request): AnonymousResourceCollection
     {
+        $validated = $request->validated();
+
         $orders = Order::query()
             ->with(['user:id,name,email', 'items.drink', 'latestPayment'])
             ->when(
-                $request->filled('status'),
-                fn ($query) => $query->where('status', $request->string('status')->toString()),
+                isset($validated['status']),
+                fn ($query) => $query->where('status', $validated['status']),
             )
             ->when(
-                $request->filled('user_id'),
-                fn ($query) => $query->where('user_id', $request->integer('user_id')),
+                isset($validated['user_id']),
+                fn ($query) => $query->where('user_id', (int) $validated['user_id']),
             )
             ->latest()
             ->paginate(15);

@@ -51,5 +51,20 @@ class AppServiceProvider extends ServiceProvider
                     'message' => 'Bạn đã yêu cầu gợi ý quá nhanh. Vui lòng chờ một phút rồi thử lại.',
                 ], 429, $headers));
         });
+
+        RateLimiter::for('api-context', function (Request $request) {
+            $limit = max(1, (int) config('recommendation.rate_limits.context_per_minute', 60));
+
+            return Limit::perMinute($limit)->by($request->ip());
+        });
+
+        RateLimiter::for('api-orders', function (Request $request) {
+            $limit = max(1, (int) config('recommendation.rate_limits.orders_per_minute', 10));
+            $key = $request->user()?->getAuthIdentifier()
+                ? 'user:'.$request->user()->getAuthIdentifier()
+                : 'ip:'.$request->ip();
+
+            return Limit::perMinute($limit)->by($key);
+        });
     }
 }

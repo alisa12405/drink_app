@@ -74,7 +74,8 @@ class AdminUserTest extends TestCase
             'email' => 'inactive.customer@example.com',
             'password' => 'password123',
         ]);
-        $token = $customer->createToken('auth')->plainTextToken;
+        $phoneToken = $customer->createToken('auth:public | Safari / iOS', ['surface:public'])->plainTextToken;
+        $laptopToken = $customer->createToken('auth:public | Chrome / Windows', ['surface:public'])->plainTextToken;
 
         $this->putJson("/api/admin/users/{$customer->id}", [
             'name' => $customer->name,
@@ -83,7 +84,8 @@ class AdminUserTest extends TestCase
             'is_active' => false,
         ])->assertOk()->assertJsonPath('data.is_active', false);
 
-        $this->assertNull(PersonalAccessToken::findToken($token));
+        $this->assertNull(PersonalAccessToken::findToken($phoneToken));
+        $this->assertNull(PersonalAccessToken::findToken($laptopToken));
         $this->assertDatabaseHas('users', ['id' => $customer->id, 'is_active' => false]);
 
         $this->postJson('/api/auth/login', [

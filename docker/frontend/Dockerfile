@@ -16,7 +16,7 @@ ENV VITE_APP_SURFACE=${VITE_APP_SURFACE}
 ENV VITE_REVERB_APP_KEY=${VITE_REVERB_APP_KEY}
 ENV VITE_PUBLIC_APP_URL=${VITE_PUBLIC_APP_URL}
 
-RUN npm run lint && npm run build
+RUN npm run lint && npm run test && npm run build
 
 FROM nginx:1.27-alpine
 

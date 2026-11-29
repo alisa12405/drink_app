@@ -61,6 +61,9 @@
 - Chi phí gọi OpenAI API phải được tối ưu: không gọi Chat Completion cho toàn bộ menu, chỉ gọi trên tập ứng viên đã lọc (xem mục 2.4).
 - Hệ thống phải chạy được hoàn toàn trong Docker Compose trên máy dev của bất kỳ thành viên nào.
 - Dữ liệu nhạy cảm (OpenAI API key, DB password) phải nằm trong `.env`, không hardcode, không commit lên Git.
+- Phiên đăng nhập hỗ trợ đa thiết bị: mỗi user giữ tối đa 5 token Sanctum gần nhất cho mỗi surface (public/admin); đăng xuất chỉ thu hồi token hiện tại; vô hiệu hóa hoặc hạ quyền tài khoản thu hồi toàn bộ token (SPEC-09).
+- Font tiếng Việt (Be Vietnam Pro, Plus Jakarta Sans) được self-host trong bundle frontend qua `@fontsource`, không phụ thuộc Google Fonts để demo offline vẫn hiển thị đúng (SPEC-09).
+- Hiệu năng chuẩn đã đo bằng k6 trên stack Docker cô lập: duyệt menu 200 VUs đạt p95 23.36 ms / 0.00% lỗi, 30 VUs tạo đơn đạt p95 60.99 ms / 0 sai lệch SQL, gợi ý cache HIT p95 18.76 ms (chi tiết `doc/experiments/load_test_report.md`).
 
 ### 1.5. Quy tắc nghiệp vụ (Business Rules)
 
@@ -137,7 +140,7 @@
 |---|---|---|---|
 | POST | `/api/auth/register` | Public | Đăng ký tài khoản (mặc định role `customer`) |
 | POST | `/api/auth/login` | Public | Đăng nhập lấy Bearer token Sanctum |
-| POST | `/api/auth/logout` | User | Đăng xuất, thu hồi token |
+| POST | `/api/auth/logout` | User | Đăng xuất, chỉ thu hồi token của thiết bị hiện tại |
 | GET | `/api/auth/me` | User | Lấy thông tin user hiện tại |
 | GET | `/api/drinks` | Public | Lấy menu món khả dụng (hỗ trợ query `category`) |
 | GET | `/api/drinks/{drink}` | Public | Chi tiết món uống |
@@ -246,5 +249,5 @@ backend/app/
 - Embedding và LLM call luôn wrap try/catch, có fallback (nếu OpenAI lỗi thì trả gợi ý theo rule-based đơn giản, không để app crash).
 - Không gọi OpenAI Chat Completion trên toàn bộ menu — chỉ gọi trên candidate set đã lọc + đã rút top theo cosine similarity (đúng theo mục 2.4, bước 5-6).
 - Dùng Redis cache cho: kết quả Weather API (theo toạ độ, TTL ~30 phút), embedding của `drinks` (invalidate khi món được sửa).
-- Không tự thêm CI/CD hoặc testing framework nào trừ khi được yêu cầu.
+- Bộ kiểm thử đã chốt (SPEC-09): PHPUnit + Pint cho backend, Vitest + Vue Test Utils cho frontend (`frontend/src/__tests__/`), Playwright E2E (`e2e/`), k6 load test (`perf/k6/`) và GitHub Actions CI (`.github/workflows/ci.yml`). Không thêm framework kiểm thử/CI khác nếu chưa được yêu cầu.
 - Khi sinh migration, đặt tên bảng/cột đúng như mục 2.2, dùng snake_case theo convention Laravel.

@@ -17,6 +17,8 @@ use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
+    private const MAX_TOKENS_PER_SURFACE = 5;
+
     public function register(RegisterRequest $request): JsonResponse
     {
         $surface = AppSurface::current();
@@ -28,8 +30,14 @@ class AuthController extends Controller
             'role' => UserRole::Customer,
         ]);
 
+        $tokenName = $surface->tokenNameForDevice(
+            $request->userAgent(),
+            $request->header('X-Device-Name'),
+        );
+        $plainTextToken = $user->createToken($tokenName, $surface->tokenAbilities())->plainTextToken;
+
         return (new UserResource($user))
-            ->additional(['token' => $user->createToken($surface->tokenName(), $surface->tokenAbilities())->plainTextToken])
+            ->additional(['token' => $plainTextToken])
             ->response()
             ->setStatusCode(201);
     }
@@ -51,14 +59,15 @@ class AuthController extends Controller
             ]);
         }
 
-        if ($surface === AppSurface::All) {
-            $user->tokens()->delete();
-        } else {
-            $user->tokens()->where('name', $surface->tokenName())->delete();
-        }
+        $tokenName = $surface->tokenNameForDevice(
+            $request->userAgent(),
+            $request->header('X-Device-Name'),
+        );
+        $plainTextToken = $user->createToken($tokenName, $surface->tokenAbilities())->plainTextToken;
+        $this->pruneExcessSurfaceTokens($user, $surface);
 
         return (new UserResource($user))
-            ->additional(['token' => $user->createToken($surface->tokenName(), $surface->tokenAbilities())->plainTextToken])
+            ->additional(['token' => $plainTextToken])
             ->response();
     }
 
@@ -69,14 +78,6 @@ class AuthController extends Controller
 
         if ($token instanceof PersonalAccessToken) {
             $token->delete();
-        } else {
-            $surface = AppSurface::current();
-
-            if ($surface === AppSurface::All) {
-                $user->tokens()->delete();
-            } else {
-                $user->tokens()->where('name', $surface->tokenName())->delete();
-            }
         }
 
         return response()->json([
@@ -87,5 +88,33 @@ class AuthController extends Controller
     public function me(Request $request): UserResource
     {
         return new UserResource($request->user());
+    }
+
+    private function pruneExcessSurfaceTokens(User $user, AppSurface $surface): void
+    {
+        $prefix = $surface->tokenNamePrefix();
+
+        $excessTokenIds = $user->tokens()
+            ->when(
+                $surface !== AppSurface::All,
+                fn ($query) => $query->where(function ($subQuery) use ($prefix): void {
+                    $subQuery
+                        ->where('name', $prefix)
+                        ->orWhere('name', 'like', $prefix.' | %');
+                }),
+                fn ($query) => $query->where(function ($subQuery) use ($prefix): void {
+                    $subQuery
+                        ->where('name', $prefix)
+                        ->orWhere('name', 'like', $prefix.' | %');
+                }),
+            )
+            ->orderByDesc('id')
+            ->skip(self::MAX_TOKENS_PER_SURFACE)
+            ->take(1000)
+            ->pluck('id');
+
+        if ($excessTokenIds->isNotEmpty()) {
+            $user->tokens()->whereIn('id', $excessTokenIds)->delete();
+        }
     }
 }

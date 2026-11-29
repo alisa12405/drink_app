@@ -57,9 +57,9 @@ if ($surface->allowsPublic()) {
         Route::post('payments/webhook/{provider}', [PaymentController::class, 'webhook'])
             ->middleware('throttle:60,1');
         Route::get('recommendation-context', [RecommendationController::class, 'context'])
-            ->middleware('throttle:60,1');
+            ->middleware('throttle:api-context');
         Route::post('orders', [OrderController::class, 'store'])
-            ->middleware(['auth.optional', 'active', 'surface.token', 'throttle:10,1']);
+            ->middleware(['auth.optional', 'active', 'surface.token', 'throttle:api-orders']);
 
         Route::middleware(['auth:sanctum', 'active', 'surface.token'])->group(function () {
             Route::get('recommendations', [RecommendationController::class, 'index'])

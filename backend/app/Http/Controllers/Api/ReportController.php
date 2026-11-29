@@ -6,11 +6,11 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Report\AbComparisonReportRequest;
 use App\Http\Requests\Report\RecommendationLogsFilterRequest;
 use App\Http\Requests\Report\ReportFilterRequest;
+use App\Http\Requests\Report\ShowRecommendationLogRequest;
 use App\Models\RecommendationLog;
 use App\Services\Report\AiAnalyticsReportService;
 use App\Services\Report\BusinessReportService;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ReportController extends Controller
@@ -60,13 +60,9 @@ class ReportController extends Controller
         return response()->json($this->aiReports->listRecommendationLogs($request->validated()));
     }
 
-    public function showRecommendationLog(RecommendationLog $log, Request $request): JsonResponse
+    public function showRecommendationLog(RecommendationLog $log, ShowRecommendationLogRequest $request): JsonResponse
     {
-        $validated = $request->validate([
-            'window_hours' => ['nullable', 'integer', 'between:1,720'],
-        ]);
-
-        $windowHours = (int) ($validated['window_hours'] ?? 24);
+        $windowHours = (int) ($request->validated('window_hours') ?? 24);
 
         return response()->json($this->aiReports->inspectRecommendationLog($log, $windowHours));
     }

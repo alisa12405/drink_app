@@ -15,7 +15,6 @@ declare(strict_types=1);
  * The script reads environment variables first, then root .env and backend/.env.
  * Weather providers supported: openweather (default), weatherapi.
  */
-
 const REQUEST_TIMEOUT_SECONDS = 15;
 const DEFAULT_WEATHER_PROVIDER = 'openweather';
 

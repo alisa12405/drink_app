@@ -86,7 +86,7 @@ class SurfaceIsolationTest extends TestCase
         $storedToken = PersonalAccessToken::findToken($publicToken);
 
         $this->assertNotNull($storedToken);
-        $this->assertSame('auth:public', $storedToken->name);
+        $this->assertStringStartsWith('auth:public', $storedToken->name);
         $this->assertSame(['surface:public'], $storedToken->abilities);
 
         // Demo AI strategy override & exempt rate limit still work on public surface
@@ -230,6 +230,23 @@ class SurfaceIsolationTest extends TestCase
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.kind', 'new_order');
         $this->get("/api/drinks/{$drink->id}/image")->assertOk();
+
+        // 6. Capping public logins at 5 must never evict active admin surface token
+        config(['app.surface' => AppSurface::Public->value]);
+        for ($i = 1; $i <= 6; $i++) {
+            $this->withHeaders(['X-Device-Name' => "Public Phone {$i}"])
+                ->postJson('/api/auth/login', [
+                    'email' => $admin->email,
+                    'password' => 'password123',
+                ])
+                ->assertOk();
+        }
+
+        $this->assertNotNull(PersonalAccessToken::findToken($adminToken));
+        $this->assertSame(
+            5,
+            $admin->tokens()->where('name', 'like', 'auth:public%')->count(),
+        );
     }
 
     public function test_demoting_admin_role_revokes_tokens_on_both_surfaces(): void

@@ -1,0 +1,200 @@
+name: Smart Drink CI
+
+on:
+  push:
+    branches: [main, v2, fix]
+  pull_request:
+    branches: [main, v2, fix]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend Quality & PHPUnit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, ctype, json, pdo, pdo_sqlite, sqlite3, gd, zip, intl, bcmath
+          coverage: none
+
+      - name: Cache Composer packages
+        uses: actions/cache@v4
+        with:
+          path: backend/vendor
+          key: ${{ runner.os }}-composer-${{ hashFiles('backend/composer.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-composer-
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run Laravel Pint style check
+        run: ./vendor/bin/pint --test
+
+      - name: Run PHPUnit test suite
+        run: ./vendor/bin/phpunit
+
+  frontend:
+    name: Frontend Lint, Vitest & Dual-Surface Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install npm dependencies
+        run: npm ci --legacy-peer-deps
+
+      - name: Run Oxlint & ESLint
+        run: npm run lint
+
+      - name: Run Vitest unit & component suite
+        run: npm run test
+
+      - name: Build Public Surface & verify bundle isolation
+        env:
+          VITE_APP_SURFACE: public
+          VITE_API_BASE_URL: /api
+          VITE_REVERB_APP_KEY: smart-drink-key
+          VITE_PUBLIC_APP_URL: https://drinks.hmmh.click
+        run: |
+          npm run build
+          if grep -rnE 'AdminMenuView|AdminOrdersView|AdminReportsView|AdminUsersView|AdminKdsView|AdminTablesView|/api/admin' dist; then
+            echo "ERROR: Admin code leaked into public bundle"
+            exit 1
+          fi
+          if grep -rn 'fonts.googleapis.com' dist; then
+            echo "ERROR: External Google Fonts link found in bundle"
+            exit 1
+          fi
+
+      - name: Build Admin Surface
+        env:
+          VITE_APP_SURFACE: admin
+          VITE_API_BASE_URL: /api
+          VITE_REVERB_APP_KEY: smart-drink-key
+          VITE_PUBLIC_APP_URL: https://drinks.hmmh.click
+        run: npm run build
+
+  e2e:
+    name: Playwright E2E (Dual-Surface + SQLite)
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, ctype, json, pdo, pdo_sqlite, sqlite3, gd, zip, intl, bcmath
+          coverage: none
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Prepare Laravel SQLite backend
+        working-directory: backend
+        run: |
+          touch /tmp/e2e.sqlite
+          printf '%s\n' \
+            'APP_NAME="Smart Drink E2E"' \
+            'APP_ENV=testing' \
+            'APP_KEY=' \
+            'APP_DEBUG=true' \
+            'APP_SURFACE=all' \
+            'DB_CONNECTION=sqlite' \
+            'DB_DATABASE=/tmp/e2e.sqlite' \
+            'CACHE_STORE=array' \
+            'QUEUE_CONNECTION=database' \
+            'SESSION_DRIVER=array' \
+            'BROADCAST_CONNECTION=null' \
+            'OPENAI_API_KEY=' \
+            'WEATHER_API_KEY=' > .env
+          composer install --no-interaction --prefer-dist --no-progress
+          php artisan key:generate --force
+          php artisan migrate:fresh --seed --force
+          nohup php artisan serve --host=127.0.0.1 --port=8000 > /tmp/laravel-e2e.log 2>&1 &
+
+      - name: Build & start Public and Admin Vite previews
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: /api
+          VITE_API_PROXY_TARGET: http://127.0.0.1:8000
+          VITE_REVERB_APP_KEY: ''
+        run: |
+          npm ci --legacy-peer-deps
+          VITE_APP_SURFACE=public npm run build -- --outDir dist-public
+          VITE_APP_SURFACE=admin npm run build -- --outDir dist-admin
+          nohup npx vite preview --host 127.0.0.1 --port 4173 --strictPort --outDir dist-public > /tmp/vite-public.log 2>&1 &
+          nohup npx vite preview --host 127.0.0.1 --port 4174 --strictPort --outDir dist-admin > /tmp/vite-admin.log 2>&1 &
+
+      - name: Wait for backend and preview servers
+        run: |
+          for url in http://127.0.0.1:8000/api/health http://127.0.0.1:4173 http://127.0.0.1:4174/login; do
+            for i in $(seq 1 30); do
+              if curl -sf "$url" > /dev/null; then
+                echo "Ready: $url"
+                break
+              fi
+              sleep 1
+            done
+          done
+
+      - name: Install Playwright & run E2E suite
+        working-directory: e2e
+        env:
+          PUBLIC_BASE_URL: http://127.0.0.1:4173
+          ADMIN_BASE_URL: http://127.0.0.1:4174
+        run: |
+          npm ci
+          npx playwright install chromium --with-deps
+          npx playwright test
+
+      - name: Upload E2E screenshots & report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: |
+            e2e/screenshots
+            e2e/playwright-report
+          retention-days: 7
+
+  docker-smoke:
+    name: Docker Compose Config & Build Smoke Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate docker-compose configuration
+        env:
+          CLOUDFLARE_TUNNEL_TOKEN: ci-placeholder-token
+        run: docker compose --env-file .env.example config --quiet
+
+      - name: Smoke build production images
+        run: docker compose build app webserver site admin-site

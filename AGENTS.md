@@ -346,6 +346,7 @@ Biến môi trường OpenAI/Weather đã được khai báo trong root/backend 
 
 - 2026-11-29: hoàn thành SPEC-07 (BI Dashboard với `chart.js` + `vue-chartjs` lazy-loaded trên Cổng Quản trị Local + AI Pipeline Inspector 4 giai đoạn + ẩn email `abc***@domain` + tối ưu bỏ N+1 trong `recommendationEffectiveness` + xuất CSV UTF-8 BOM). Full PHPUnit trên image sạch `drink-app-app:latest` **170 test / 1,801 assertion pass**; Laravel Pint `--test` 7/7 file pass; `docker compose build site admin-site` (`oxlint` 0 warnings/errors trên 58 file + `eslint` + `vite build`) pass; `CLEAN_PUBLIC_BUNDLE` sạch 100% trên `site` & `AdminReportsView` tách chunk riêng trên `admin-site`; 12/12 container hoạt động và live HTTP smoke test pass trên cả 2 surface.
 - 2026-11-29: hoàn thành SPEC-08 (`VectorIndexInterface` với `RedisNormalizedVectorIndex` + optional `QdrantVectorIndex` & profile `vector-db`, cache 2 tầng `DrinkCatalogCacheService` + `RecommendationCacheService` TTL 15 phút + `?refresh=1` + `DrinkObserver` invalidation, `AssignRequestId` middleware, `ExternalCallLogger`, `LlmBudgetGuard`, `GET /api/health` + `GET /api/admin/system/health`, `SystemHealthPanel.vue` & benchmark `recommendations:benchmark-vector`: 50 món `8.78 -> 0.73 ms` (`11.96x`), 1.000 món `165.93 -> 14.71 ms` (`11.28x`), 10.000 món `1.668.31 -> 156.37 ms` (`10.67x`)). Full PHPUnit trên image sạch `drink-app-app:latest` **181 test / 1,911 assertion pass**; Laravel Pint `--test` 32/32 file pass; `docker compose build site admin-site` + `CLEAN_PUBLIC_BUNDLE` pass; 12/12 container hoạt động healthy và live HTTP smoke check pass trên cả 2 surface.
+- 2026-11-29: hoàn thành SPEC-09 (multi-device tối đa 5 token/surface, `AdminOrderIndexRequest` + `ShowRecommendationLogRequest`, phân trang lịch sử đơn, self-host font `@fontsource`, Vitest, Playwright E2E, GitHub Actions CI, k6 load test + tinh chỉnh PHP-FPM/`REDIS_PERSISTENT`). PHPUnit trên image `drink-app-app:latest` **181 test / 1957 assertion pass**; Pint `--test` **222 file pass**; Oxlint/ESLint 0 lỗi, Vitest **4 file / 25 test pass**, Vite build + `CLEAN_PUBLIC_BUNDLE` + `NO_GOOGLE_FONTS` (27 `.woff2`); Playwright **4 passed (34.0s)**; k6 `menu-browse` 101,632 req / 846.00 RPS / 0.00% lỗi / p95 23.36 ms, `order-burst` 13,168 đơn / p95 60.99 ms / 0 sai lệch SQL, `recommendation-load` HIT p95 18.76 ms vs MISS p95 29.06 ms (chi tiết `doc/experiments/load_test_report.md`). Redeploy live không đụng MySQL: 12/12 container Up; smoke check `https://drinks.hmmh.click` (`/api/health`, `/`, `/api/drinks` = 200; `/api/admin/orders` = 404; HTML/CSS không chứa `fonts.googleapis.com`, file `.woff2` self-host = 200) và `http://127.0.0.1:8088` (`/`, `/api/health` = 200; `/api/admin/orders` chưa đăng nhập = 401); container `drink-app-php` xác nhận `pm.max_children = 40`, `listen.backlog = 2048`, `REDIS_PERSISTENT=true`.
 
 ## 10. Test map hiện có
 
@@ -353,12 +354,12 @@ Backend hiện có **181 test methods** chạy pass (bao gồm feature tests cho
 
 | Test file | Bao phủ |
 |---|---|
-| `AuthTest.php` | register/login/me/logout, duplicate/invalid credentials |
+| `AuthTest.php` | register/login/me/logout, duplicate/invalid credentials, multi-device tối đa 5 token/surface và logout chỉ thu hồi token hiện tại |
 | `DrinkTest.php` | public menu/filter/image, availability, admin authorization/CRUD/upload/job dispatch |
 | `DrinkSeederTest.php` | đồng bộ 50 món, giữ món tùy chỉnh và không ghi đè menu khi Docker restart |
 | `PreferenceTest.php` | defaults, 1-1 update, profile text, không dispatch trùng |
 | `OrderTest.php` | customer/guest create, optional token, snapshot/defaults/order type/history/ownership/cancel |
-| `AdminOrderTest.php` | admin auth/filter/detail/status transitions và hiển thị đơn guest |
+| `AdminOrderTest.php` | admin auth/filter/detail/status transitions, hiển thị đơn guest và `422` cho `status`/`user_id`/`page` sai |
 | `RatingTest.php` | eligibility, ownership, 1–5, khóa sau lần gửi đầu, profile job |
 | `ReportTest.php` | best seller/overview PoP/peak hours/weather correlation/recommendation conversion (không N+1)/AI Inspector 4 giai đoạn + `masked_email`/CSV BOM export/422 validation |
 | `RecommendationTest.php` | public context, auth top 5, rate-limit theo user, validation, schema/reason/log, unavailable/empty fallback, top-10 và structured rerank |
@@ -382,12 +383,14 @@ Backend hiện có **181 test methods** chạy pass (bao gồm feature tests cho
 
 Khoảng trống test lớn nhất:
 
-- Frontend chưa có Vitest/component/E2E tests trong `package.json`.
-- `ExampleTest.php` và `Unit/ExampleTest.php` chỉ là skeleton.
+- Frontend đã có Vitest + Vue Test Utils (`frontend/src/__tests__/`: `stores/cart.spec.js` 7, `stores/auth.spec.js` 6, `components/RecommendationBanner.spec.js` 6, `views/OrderHistoryView.spec.js` 6 = **25 test**) và Playwright E2E 4 kịch bản (`e2e/tests/01-guest-checkout`, `02-customer-ai-order`, `03-admin-operations`, `04-rating-lock`); các view admin còn lại (menu/tables/KDS/reports) mới được phủ gián tiếp qua E2E-03.
+- Hai skeleton `ExampleTest.php` đã được xóa (SPEC-09); load test k6 nằm ở `perf/k6/` và chạy trên stack cô lập `perf/docker-compose.perf.yml`.
 
 ## 11. Task tracker
 
 ### 11.1 Đã hoàn thành trong code
+
+- [x] **SPEC-09 — Kiểm thử toàn diện, CI/CD, Load Testing & dọn nợ P1**: hoàn tất `TEST-01`, `TEST-02`, `API-01`, `PAGINATION-01`, `AUTH-02`, `UI-02`; thêm Vitest (25 test), Playwright E2E (4 kịch bản), `.github/workflows/ci.yml` (4 job `backend`/`frontend`/`e2e`/`docker-smoke` trên runner miễn phí), 3 kịch bản k6 (`perf/k6/`), PHP-FPM pool `docker/php/zz-fpm-pool.conf` (`pm.max_children = 40`, `listen.backlog = 2048`), `REDIS_PERSISTENT=true` cho `app`/`app-admin`, limiter cấu hình được `api-context`/`api-orders` và ưu tiên `auth.optional` trước `ThrottleRequests`. Bằng chứng: `doc/specs/SPEC-09_testing-ci-cd-load-testing-and-p1-cleanup.md`, `doc/experiments/load_test_report.md`, PHPUnit **181 test / 1957 assertion pass**, Pint **222 file pass**, Vitest **25/25 pass**, Playwright **4 passed (34.0s)**, k6 3/3 kịch bản đạt ngưỡng.
 
 - [x] **SPEC-08 — Tối ưu Hiệu năng, Chiến lược Mở rộng Vector (Caching / Vector DB) & Observability cho LLM**: triển khai `VectorIndexInterface` với driver mặc định `RedisNormalizedVectorIndex` (`VECTOR_DRIVER=php_redis`, dot-product unit vector trên Redis) và optional `QdrantVectorIndex` (`VECTOR_DRIVER=qdrant` kèm fallback Redis, `qdrant` service dưới `profiles: ["vector-db"]` để giữ production 12 container); bổ sung cache 2 tầng (`DrinkCatalogCacheService` tách `description_embedding` khỏi menu + `RecommendationCacheService` TTL 15 phút theo context/preference/rating/menu version, `?refresh=1` & `X-Cache: HIT|MISS`) kèm `DrinkObserver` tự invalidation; thêm `AssignRequestId` middleware (`X-Request-Id`), `ExternalCallLogger` (không lộ secret/PII), `LlmBudgetGuard` (`OPENAI_DAILY_BUDGET_USD=1.00`), `GET /api/health`, `GET /api/admin/system/health`, `SystemHealthPanel.vue` ở Admin Tab 2, badge cache & nút làm mới trên `RecommendationBanner.vue`, và command `recommendations:benchmark-vector`. Bằng chứng: `doc/specs/SPEC-08_scalability-caching-and-observability.md`, `VectorIndexTest`, `RecommendationCacheTest`, `LlmBudgetGuardTest`, `ObservabilityHealthTest`, `SurfaceIsolationTest`, PHPUnit **181 test / 1,911 assertion pass**, Pint **32/32 pass**, benchmark vector đạt tăng tốc **10.67x–11.96x** (tối đa 10.000 món), `docker compose build site admin-site` + `CLEAN_PUBLIC_BUNDLE` pass, live HTTP smoke check pass ngày 2026-11-29.
 
@@ -476,23 +479,26 @@ Khoảng trống test lớn nhất:
 - [ ] **UC-10B — Vận hành báo cáo hiệu quả gợi ý**
   - Endpoint/UI/query đã có nhưng chưa có log thật từ UC-04.
   - Acceptance: dữ liệu từ REC-05 hiển thị đúng; chốt conversion là “tạo order” hay chỉ order `done`; test theo quyết định.
-- [ ] **TEST-01 — Khôi phục môi trường và chạy full verification**
+- [x] **TEST-01 — Khôi phục môi trường và chạy full verification**
   - Acceptance: PHP/Composer/Node/npm hoặc Docker hoạt động; migrate fresh seed; backend full suite, frontend lint/build đều pass; ghi kết quả mới vào mục 9.
-- [ ] **TEST-02 — Thêm frontend tests**
+  - Bằng chứng (SPEC-09): toàn bộ kiểm tra chạy trong Docker; PHPUnit 181 test / 1957 assertion pass, Pint 222 file pass, frontend lint + Vitest + build pass trong `docker compose build site admin-site`; E2E dùng SQLite migrate + seed sạch.
+- [x] **TEST-02 — Thêm frontend tests**
   - Acceptance: setup Vitest + Vue Test Utils cho store/view quan trọng; E2E tối thiểu login → menu → checkout → history và admin flow, hoặc ghi rõ phạm vi test được chốt.
-- [ ] **API-01 — Chuẩn hóa validation query admin reports/orders**
-  - Acceptance: validate status/date range/positive limit/window; không truyền limit âm hoặc date lỗi xuống query builder; tests 422. *(Phần reports đã hoàn tất cùng SPEC-07 qua `ReportFilterRequest` & `RecommendationLogsFilterRequest`; còn `admin/orders`).*
-- [ ] **PAGINATION-01 — Hỗ trợ đầy đủ lịch sử đơn ở frontend**
-  - API history phân trang 10 nhưng UI hiện không có chuyển trang/infinite load.
+  - Bằng chứng (SPEC-09): Vitest 4 file / 25 test pass; Playwright `e2e/tests/` 4 passed (34.0s) với ảnh trong `e2e/screenshots/`; chạy tự động ở job `e2e` của `.github/workflows/ci.yml`.
+- [x] **API-01 — Chuẩn hóa validation query admin reports/orders**
+  - Acceptance: validate status/date range/positive limit/window; không truyền limit âm hoặc date lỗi xuống query builder; tests 422. *(Phần reports đã hoàn tất cùng SPEC-07 qua `ReportFilterRequest` & `RecommendationLogsFilterRequest`).*
+  - Bằng chứng (SPEC-09): `AdminOrderIndexRequest` (`status` enum, `user_id`/`page` nguyên dương), `ShowRecommendationLogRequest` (`window_hours`), test 422 trong `AdminOrderTest`.
+- [x] **PAGINATION-01 — Hỗ trợ đầy đủ lịch sử đơn ở frontend**
   - Acceptance: pagination UX + giữ rating map đúng giữa các trang + tests.
+  - Bằng chứng (SPEC-09): `OrderHistoryView.vue` đọc `meta`, điều hướng Trước/Số trang/Sau, giữ `ratingsByKey` giữa các trang; `views/OrderHistoryView.spec.js` 6 test pass.
 
 ### 11.4 Ưu tiên P2 — bảo trì và mở rộng
 
 - [x] **CLEAN-01 — Xóa scaffold/dev runtime không dùng**: đã xóa About/Hello/Welcome/icons/counter, Vite devtools, Docker Node dev service và phpMyAdmin khỏi stack production; frontend dùng `/api` cùng origin. Bằng chứng: `frontend/src`, `frontend/package.json`, `docker-compose.yml`; lint/build trong image site.
 - [x] **DOC-02 — Viết README root chuẩn**: giới thiệu tổng quan hệ thống, kiến trúc container, tính năng chi tiết của 3 nhóm đối tượng, thông tin triển khai (tài khoản admin cấu hình cục bộ, không công khai credential thật), hướng dẫn khởi chạy nhanh và danh mục tài liệu liên kết. Bằng chứng: `README.md`.
-- [ ] **AUTH-02 — Chốt chiến lược token/session**: hiện login/logout xóa toàn bộ token của user; quyết định single-device hay multi-device và sửa tests/docs.
+- [x] **AUTH-02 — Chốt chiến lược token/session**: chọn multi-device; login/register giữ tối đa 5 token gần nhất cho mỗi surface (`auth:public`, `auth:admin`, `auth`) với tên token gắn thiết bị qua `AppSurface::tokenNameForDevice()`; logout chỉ xóa `currentAccessToken()`; vô hiệu hóa/hạ quyền vẫn thu hồi toàn bộ token. Bằng chứng: `AuthController::pruneExcessSurfaceTokens()`, `AuthTest`, `SurfaceIsolationTest`, `AdminUserTest` (SPEC-09).
 - [x] **MEDIA-01 — Ảnh món upload**: Admin tải JPG/PNG/WebP tối đa 5 MB, file lưu trong `backend/storage/app/public/drinks`, thay ảnh dọn file cũ, Resource trả endpoint stream public và UI có preview. Bằng chứng: migration `image_path`, upload request/controller/routes, `AdminMenuView`, `DrinkTest`.
-- [ ] **UI-02 — Self-host hoặc fallback font**: Google Fonts là network dependency; bảo đảm UI vẫn ổn offline/Docker demo.
+- [x] **UI-02 — Self-host hoặc fallback font**: bỏ Google Fonts khỏi `index.html`/CSS, self-host `@fontsource/be-vietnam-pro` + `@fontsource/plus-jakarta-sans` trong `frontend/src/main.js`. Bằng chứng: audit image `drink-app-site:latest` in `CLEAN_PUBLIC_BUNDLE`, `NO_GOOGLE_FONTS`, 27 file `.woff2` (SPEC-09).
 - [x] **OBS-01 — Logging/monitoring tích hợp ngoài**: hoàn thành cùng **SPEC-08** (`AssignRequestId` gắn `X-Request-Id`, `ExternalCallLogger` log provider latency/fallback/status không lộ secret/PII, `LlmBudgetGuard` cảnh báo & hạ cấp khi vượt ngưỡng ngày, endpoint `GET /api/health`, `GET /api/admin/system/health` & `SystemHealthPanel.vue`; `ObservabilityHealthTest` & `LlmBudgetGuardTest` pass).
 - [x] **PERF-01 — Cache menu/weather/recommendation có invalidation**: hoàn thành cùng **SPEC-08** (`DrinkCatalogCacheService` + `RecommendationCacheService` TTL 15 phút + `DrinkObserver` invalidation tự động + `?refresh=1` + `RedisNormalizedVectorIndex`; `VectorIndexTest` & `RecommendationCacheTest` pass).
 
@@ -501,12 +507,12 @@ Khoảng trống test lớn nhất:
 1. **Production cần secret ngoài Git:** deploy yêu cầu token Cloudflare/root `.env` và `APP_KEY` ổn định trong `backend/.env`; không có secret mặc định dùng được.
 2. **Backfill profile embedding người dùng hiện có:** `allergy_notes` đã được loại khỏi `profile_text` để bảo vệ quyền riêng tư và lọc cứng ở backend; cần chạy lại job/backfill `profile_embedding` cho các user thật hiện có trên production sau khi deploy.
 3. **Latency LLM phụ thuộc provider:** smoke live khoảng 5,4 giây; timeout riêng đã tăng lên 15 giây và hệ thống vẫn fallback khi lỗi/chậm.
-4. **Frontend UC-04 chưa có automated test:** backend có fake HTTP đầy đủ, nhưng banner mới hiện chỉ được kiểm tra bằng lint/build và cần Vitest/E2E.
+4. **~~Frontend UC-04 chưa có automated test~~ (đã xử lý SPEC-09):** `RecommendationBanner.spec.js` (6 test) và E2E-02 phủ luồng gợi ý.
 5. **Hiệu quả recommendation chưa nghiệm thu bằng dữ liệu vận hành:** log API đã có, nhưng báo cáo cần lượt gợi ý và đơn hàng thật để đối chiếu conversion.
 6. **Migration SPEC-01 chưa áp dụng lên MySQL production đang chạy:** hai migration mới (`drinks.allergens` kèm backfill và `user_preferences.avoid_allergens`) đã pass trên SQLite test; cần `docker compose up -d --build app queue webserver site` khi triển khai thực tế để chạy `php artisan migrate`.
 9. **Schema phải tiếp tục được đồng bộ:** mọi migration/model mới cần cập nhật `doc/database/DATABASE_SCHEMA.md` và `doc/database/tables/*.md` trong cùng task.
-10. **Frontend history mất phần sau trang 1:** API paginate nhưng UI không điều hướng trang.
-11. **Frontend không có automated tests:** chỉ có lint/build lịch sử.
+10. **~~Frontend history mất phần sau trang 1~~ (đã xử lý SPEC-09):** `OrderHistoryView.vue` có điều hướng trang đầy đủ.
+11. **~~Frontend không có automated tests~~ (đã xử lý SPEC-09):** Vitest 25 test + Playwright E2E 4 kịch bản + CI.
 12. **Artefact tham khảo:** `template_frontend/` và `template_frontend.zip` chỉ là nguồn thiết kế, không được copy vào image production nhờ `.dockerignore`.
 13. **Dev runtime phụ thuộc Docker:** Docker hoạt động và đã dùng để test/build; host không cần cài riêng PHP/Node.
 14. **Auth client tin user cache:** route guard dùng `auth_user` trong localStorage; quyền thật vẫn được backend bảo vệ, nhưng UI có thể tạm hiển thị sai tới khi API trả 401/403.

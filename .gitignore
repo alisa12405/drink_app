@@ -15,7 +15,14 @@
 # Vue frontend (tu dong cai qua docker/node/entrypoint.sh)
 /frontend/node_modules/
 /frontend/dist/
+/frontend/coverage/
 /frontend/.env
+
+# E2E & Load Testing (SPEC-09)
+/e2e/node_modules/
+/e2e/test-results/
+/e2e/playwright-report/
+/perf/results/
 
 # Local-only overrides (khong push len GitHub)
 docker-compose.override.yml

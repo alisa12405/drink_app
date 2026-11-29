@@ -1,0 +1,87 @@
+services:
+  perf-db:
+    image: mysql:8.0
+    restart: "no"
+    tmpfs:
+      - /var/lib/mysql
+    environment:
+      MYSQL_DATABASE: drink_app_perf
+      MYSQL_USER: drink_app
+      MYSQL_PASSWORD: perf_secret
+      MYSQL_ROOT_PASSWORD: perf_root
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--protocol=tcp", "-u", "root", "-pperf_root"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  perf-redis:
+    image: redis:7-alpine
+    restart: "no"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  perf-app:
+    image: drink-app-app:latest
+    restart: "no"
+    working_dir: /var/www/html
+    environment:
+      APP_NAME: "Smart Drink Perf"
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      APP_URL: http://perf-webserver
+      APP_SURFACE: all
+      LOG_CHANNEL: stderr
+      DB_CONNECTION: mysql
+      DB_HOST: perf-db
+      DB_PORT: "3306"
+      DB_DATABASE: drink_app_perf
+      DB_USERNAME: drink_app
+      DB_PASSWORD: perf_secret
+      REDIS_HOST: perf-redis
+      REDIS_PORT: "6379"
+      REDIS_CLIENT: phpredis
+      REDIS_PERSISTENT: "true"
+      CACHE_STORE: redis
+      SESSION_DRIVER: redis
+      QUEUE_CONNECTION: sync
+      BROADCAST_CONNECTION: "null"
+      OPENAI_API_KEY: ""
+      WEATHER_API_KEY: ""
+      RECOMMENDATION_TIMEZONE: Asia/Ho_Chi_Minh
+      RECOMMENDATION_RATE_LIMIT_PER_MINUTE: "5"
+      CONTEXT_RATE_LIMIT_PER_MINUTE: "100000"
+      ORDER_RATE_LIMIT_PER_MINUTE: "100000"
+      RECOMMENDATION_CACHE_ENABLED: "true"
+      DRINK_CATALOG_CACHE_TTL: "900"
+      DRINK_VECTORS_CACHE_TTL: "900"
+      RECOMMENDATION_CACHE_TTL: "900"
+      VECTOR_DRIVER: php_redis
+      OPENAI_BUDGET_GUARD_ENABLED: "true"
+      OPENAI_DAILY_BUDGET_USD: "1.00"
+    volumes:
+      - ./seed_perf.php:/seed_perf.php:ro
+      - ./results:/results
+    depends_on:
+      perf-db:
+        condition: service_healthy
+      perf-redis:
+        condition: service_healthy
+
+  perf-webserver:
+    image: drink-app-webserver:latest
+    restart: "no"
+    environment:
+      PHP_FPM_HOST: perf-app
+    depends_on:
+      - perf-app
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/api/drinks"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

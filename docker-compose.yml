@@ -84,6 +84,7 @@ services:
     environment:
       <<: *backend-environment
       APP_SURFACE: public
+      REDIS_PERSISTENT: "${REDIS_PERSISTENT:-true}"
     volumes:
       - drink-app-storage:/var/www/html/storage
     depends_on:
@@ -107,6 +108,7 @@ services:
       <<: *backend-environment
       APP_SURFACE: admin
       SKIP_MIGRATIONS: "true"
+      REDIS_PERSISTENT: "${REDIS_PERSISTENT:-true}"
     volumes:
       - drink-app-storage:/var/www/html/storage
     depends_on:

@@ -218,4 +218,14 @@ return [
         'daily_limit_usd' => (float) env('OPENAI_DAILY_BUDGET_USD', 1.00),
         'embedding_per_1m_usd' => (float) env('OPENAI_EMBEDDING_COST_PER_1M', 0.02),
     ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Configurable Endpoint Rate Limits (SPEC-09)
+    |--------------------------------------------------------------------------
+    */
+    'rate_limits' => [
+        'context_per_minute' => (int) env('CONTEXT_RATE_LIMIT_PER_MINUTE', 60),
+        'orders_per_minute' => (int) env('ORDER_RATE_LIMIT_PER_MINUTE', 10),
+    ],
 ];

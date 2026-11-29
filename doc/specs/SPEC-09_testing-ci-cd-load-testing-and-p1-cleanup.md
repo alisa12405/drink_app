@@ -1,6 +1,6 @@
 # SPEC-09: Kiểm thử Toàn diện (Vitest + Playwright E2E), CI/CD, Load Testing (k6) & Dọn nợ Kỹ thuật P1
 
-> **Trạng thái:** `DRAFT — Chờ duyệt`  
+> **Trạng thái:** `DONE` — Ngày hoàn tất: `2026-11-29` (xem mục 5)  
 > **Mức ưu tiên:** `P1/P2 — Bắt buộc cho chương Kiểm thử & Đảm bảo chất lượng của Đồ án Tốt nghiệp`  
 > **Liên kết backlog hiện có:** `TEST-01`, `TEST-02`, `API-01`, `PAGINATION-01`, `AUTH-02`, `UI-02` trong `AGENTS.md`  
 > **Giá trị khi bảo vệ đồ án:** Khép kín toàn bộ kim tự tháp kiểm thử (Unit → Feature → Frontend Component → E2E Browser → Load Test k6), tự động hóa bằng GitHub Actions CI, dọn sạch toàn bộ nợ kỹ thuật P1 đã ghi nhận trong `AGENTS.md`, và cung cấp biểu đồ hiệu năng chịu tải thực tế cho quyển báo cáo.
@@ -89,3 +89,41 @@ Viết 3 kịch bản **k6** chạy trong container `grafana/k6` (không cần c
 
 1. **Phạm vi E2E trong CI:** Chạy Playwright E2E ở local trước khi release (cho nhẹ CI miễn phí) hay chạy tự động luôn trong GitHub Actions bằng SQLite + `php artisan serve`?
 2. **Chiến lược `AUTH-02`:** Xác nhận chuyển sang **Multi-device** (cho phép tối đa 5 phiên đăng nhập đồng thời trên điện thoại + laptop) để thuận tiện demo cùng lúc 2 thiết bị trong buổi bảo vệ (phối hợp với SPEC-05)?
+
+**Quyết định đã chốt:**
+1. Chạy Playwright E2E **trực tiếp trong GitHub Actions** (`ubuntu-latest`, miễn phí) bằng SQLite seed + `php artisan serve` + 2 bản `vite preview` (Public + Admin), `OPENAI_API_KEY=""`, `QUEUE_CONNECTION=database` → chi phí \$0.
+2. **Multi-device đã xác nhận:** tối đa **5 token gần nhất cho mỗi surface** (`auth:public`, `auth:admin`, `auth`), nên đăng nhập trên điện thoại không làm văng phiên laptop hay phiên Cổng Quản trị Local; `logout` chỉ thu hồi `currentAccessToken()`; vô hiệu hóa/hạ quyền tài khoản vẫn thu hồi toàn bộ token trên cả 2 surface.
+
+---
+
+## 5. Kết quả hiện thực & Bằng chứng (2026-11-29)
+
+### 5.1. Dọn nợ kỹ thuật P1/P2
+- **`AUTH-02`:** `AppSurface::tokenNameForDevice()` (tên token gồm prefix surface + thiết bị/user-agent rút gọn, tối đa 120 ký tự); `AuthController` giữ `MAX_TOKENS_PER_SURFACE = 5` qua `pruneExcessSurfaceTokens()`; `logout()` chỉ xóa token hiện tại.
+- **`API-01`:** `AdminOrderIndexRequest` (validate `status` theo `OrderStatus`, `user_id`/`page` nguyên dương) và `ShowRecommendationLogRequest` (`window_hours`) thay validation inline; phần reports đã có từ SPEC-07.
+- **`PAGINATION-01`:** `OrderHistoryView.vue` đọc `meta` (`current_page`, `last_page`, `total`), thanh `<nav aria-label="Phân trang lịch sử đơn hàng">`, giữ `ratingsByKey` giữa các trang và tự lùi trang khi trang hiện tại rỗng.
+- **`UI-02`:** bỏ Google Fonts khỏi `index.html`/CSS, self-host `@fontsource/be-vietnam-pro` + `@fontsource/plus-jakarta-sans` import trong `main.js`.
+- Giỏ hàng lưu bền `localStorage` (`smart_drink_cart_v1`) và tự phục hồi khi JSON hỏng.
+- Xóa `tests/Feature/ExampleTest.php` và `tests/Unit/ExampleTest.php`.
+- Rate limit cấu hình được: `CONTEXT_RATE_LIMIT_PER_MINUTE` (mặc định 60) và `ORDER_RATE_LIMIT_PER_MINUTE` (mặc định 10) qua limiter `api-context`, `api-orders`; `auth.optional` được ưu tiên chạy trước `ThrottleRequests` để key rate-limit theo user.
+- Hạ tầng: `docker/php/zz-fpm-pool.conf` (`pm.max_children = 40`, `listen.backlog = 2048`) và `REDIS_PERSISTENT=true` cho `app`/`app-admin` (khắc phục nút thắt phát hiện bởi k6).
+
+### 5.2. Kết quả kiểm thử
+| Hạng mục | Kết quả |
+|---|---|
+| Backend PHPUnit (image `drink-app-app:latest`) | **OK (181 tests, 1957 assertions)** |
+| Laravel Pint `--test` | **PASS 222 files** |
+| Frontend Oxlint + ESLint | 0 lỗi / 0 cảnh báo (64 files) |
+| Vitest (`frontend/src/__tests__/`) | **4 files / 25 tests passed** (cart 7, auth 6, RecommendationBanner 6, OrderHistoryView 6) |
+| Vite build + audit bundle public | `CLEAN_PUBLIC_BUNDLE`, `NO_GOOGLE_FONTS`, 27 file `.woff2` self-host |
+| Playwright E2E (`e2e/tests/`, Chromium) | **4 passed (34.0s)**; ảnh minh chứng trong `e2e/screenshots/` |
+| GitHub Actions (`.github/workflows/ci.yml`) | 4 job miễn phí `backend`, `frontend`, `e2e`, `docker-smoke`; `docker compose --env-file .env.example config --quiet` exit 0 |
+| k6 load test | Xem `doc/experiments/load_test_report.md`: `menu-browse` 101,632 req, 846.00 RPS, 0.00% lỗi, p95 23.36 ms; `order-burst` 13,168 đơn, 0.00% lỗi, p95 60.99 ms, SQL lệch 0; `recommendation-load` Cache HIT p95 18.76 ms (100% HIT) vs MISS p95 29.06 ms, rate-limit 5×200 + 3×429 kèm `Retry-After` |
+
+> Ghi chú: Docker frontend build chạy `npm run lint && npm run test && npm run build`, nên mọi image `site`/`admin-site` đều phải qua Vitest.
+
+### 5.3. Triển khai live (2026-11-29)
+- `docker compose up -d --build app app-admin queue scheduler reverb site admin-site` + `restart webserver webserver-admin`, **không** chạy `migrate:fresh` và không tác động dữ liệu MySQL: 12/12 container Up (healthcheck đạt ở các service có healthcheck).
+- Public `https://drinks.hmmh.click`: `/api/health`, `/`, `/api/drinks` trả `200`; `/api/admin/orders` trả `404`; HTML và CSS không chứa `fonts.googleapis.com`, CSS tham chiếu 27 file `.woff2` và file font self-host trả `200`.
+- Admin `http://127.0.0.1:8088`: `/`, `/api/health` trả `200`; `/api/admin/orders` khi chưa đăng nhập trả `401`.
+- Container `drink-app-php`: `pm.max_children = 40`, `listen.backlog = 2048`, `REDIS_PERSISTENT=true`.

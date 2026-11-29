@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { usePreferenceStore } from '@/stores/preference'
 import { useRecommendationStore } from '@/stores/recommendation'
@@ -7,6 +7,40 @@ import {
   getDrinkSizeOptions,
   resolveDefaultDrinkOptions,
 } from '@/constants/drinkOptions'
+
+const CART_STORAGE_KEY = 'smart_drink_cart_v1'
+
+function readStoredCart() {
+  try {
+    if (typeof localStorage === 'undefined') return null
+    const raw = localStorage.getItem(CART_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw)
+    if (!parsed || typeof parsed !== 'object') return null
+
+    return {
+      items: Array.isArray(parsed.items) ? parsed.items : [],
+      occasion: typeof parsed.occasion === 'string' ? parsed.occasion : '',
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeStoredCart(itemsValue, occasionValue) {
+  try {
+    if (typeof localStorage === 'undefined') return
+    localStorage.setItem(
+      CART_STORAGE_KEY,
+      JSON.stringify({
+        items: itemsValue,
+        occasion: occasionValue,
+      }),
+    )
+  } catch {
+    // ignore storage quota / private mode errors
+  }
+}
 
 function buildCartKey({ drink_id, size, serving_temperature, sugar_level, ice_level, toppings, note }) {
   const toppingIds = (toppings ?? [])
@@ -34,8 +68,17 @@ function recalculateItemPricing(item) {
 }
 
 export const useCartStore = defineStore('cart', () => {
-  const items = ref([])
-  const occasion = ref('')
+  const stored = readStoredCart()
+  const items = ref(stored?.items ?? [])
+  const occasion = ref(stored?.occasion ?? '')
+
+  watch(
+    [items, occasion],
+    () => {
+      writeStoredCart(items.value, occasion.value)
+    },
+    { deep: true },
+  )
 
   const totalQuantity = computed(() => items.value.reduce((sum, item) => sum + item.quantity, 0))
   const totalPrice = computed(() =>
@@ -153,6 +196,13 @@ export const useCartStore = defineStore('cart', () => {
   function clear() {
     items.value = []
     occasion.value = ''
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(CART_STORAGE_KEY)
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
 
   return {

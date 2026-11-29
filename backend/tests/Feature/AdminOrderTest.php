@@ -63,6 +63,32 @@ class AdminOrderTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.status', OrderStatus::Done->value);
+
+        $this->getJson('/api/admin/orders?user_id='.$customerA->id)
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.user.id', $customerA->id);
+    }
+
+    public function test_admin_orders_validates_query_parameters_with_422(): void
+    {
+        Sanctum::actingAs(User::factory()->admin()->create());
+
+        $this->getJson('/api/admin/orders?status=shipped')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status']);
+
+        $this->getJson('/api/admin/orders?user_id=0')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['user_id']);
+
+        $this->getJson('/api/admin/orders?user_id=abc')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['user_id']);
+
+        $this->getJson('/api/admin/orders?page=0')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['page']);
     }
 
     public function test_admin_can_view_order_detail_with_customer_info(): void

@@ -9,6 +9,10 @@
 .codex
 .idea
 .vscode
+.github
+e2e
+perf
+graphify-out
 
 backend/vendor
 backend/node_modules
