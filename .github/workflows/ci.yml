@@ -99,7 +99,7 @@ jobs:
   e2e:
     name: Playwright E2E (Dual-Surface + SQLite)
     needs: [backend, frontend]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -187,14 +187,19 @@ jobs:
   docker-smoke:
     name: Docker Compose Config & Build Smoke Check
     runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_TUNNEL_TOKEN: ci-placeholder-token
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Prepare example env files for Docker Compose
+        run: |
+          cp -n .env.example .env || true
+          cp -n backend/.env.example backend/.env || true
+
       - name: Validate docker-compose configuration
-        env:
-          CLOUDFLARE_TUNNEL_TOKEN: ci-placeholder-token
         run: docker compose --env-file .env.example config --quiet
 
       - name: Smoke build production images
-        run: docker compose build app webserver site admin-site
+        run: docker compose --env-file .env.example build app webserver site admin-site
